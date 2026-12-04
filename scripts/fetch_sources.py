@@ -51,8 +51,10 @@ def fetch(doc_id: str, url: str, expected: str) -> bool:
         dest.write_bytes(resp.read())
     got = sha256(dest)
     if got != expected:
-        print(f"WARNING {doc_id}: sha256 {got} != expected {expected}. WHO may have "
-              "republished the file; check page numbers in evals/questions.jsonl.")
+        print(
+            f"WARNING {doc_id}: sha256 {got} != expected {expected}. WHO may have "
+            "republished the file; check page numbers in evals/questions.jsonl."
+        )
         return False
     print(f"fetched {doc_id}")
     return True

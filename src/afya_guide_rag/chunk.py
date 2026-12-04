@@ -1,0 +1,86 @@
+"""Split pages into overlapping chunks that never cross a page boundary.
+
+Keeping each chunk on one page means a citation to (doc, page) is exact.
+The section is the most recent heading-like line seen in the document.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+
+from .ingest import Page
+
+_NUMBERED = re.compile(r"^(\d+(\.\d+){0,3}|[A-Z]\.|Step \d+|Module \d+|Annex \d+)\s+\S")
+_MAX_HEADING_CHARS = 70
+
+
+@dataclass(frozen=True)
+class Chunk:
+    chunk_id: str
+    doc: str
+    page: int
+    section: str
+    text: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def looks_like_heading(line: str) -> bool:
+    line = line.strip()
+    if not (4 <= len(line) <= _MAX_HEADING_CHARS) or line.endswith((".", ",", ";", ":")):
+        return False
+    words = line.split()
+    if len(words) > 10 or sum(c.isalpha() for c in line) < 0.6 * len(line):
+        return False
+    if _NUMBERED.match(line):
+        return True
+    if line.isupper() and len(words) >= 2:
+        return True
+    # Title Case: most longer words capitalised.
+    long_words = [w for w in words if len(w) > 3]
+    return len(long_words) >= 2 and all(w[0].isupper() for w in long_words)
+
+
+def detect_section(text: str, previous: str) -> str:
+    for line in text.splitlines()[:6]:
+        if looks_like_heading(line):
+            return line.strip()
+    return previous
+
+
+def split_words(text: str, size: int, overlap: int) -> list[str]:
+    """Windows of `size` words, each starting `size - overlap` words after the last."""
+    if size <= 0 or not 0 <= overlap < size:
+        raise ValueError("need size > 0 and 0 <= overlap < size")
+    words = text.split()
+    if not words:
+        return []
+    step = size - overlap
+    windows = []
+    for start in range(0, len(words), step):
+        windows.append(" ".join(words[start : start + size]))
+        if start + size >= len(words):
+            break
+    return windows
+
+
+def chunk_pages(pages: Iterable[Page], size: int = 180, overlap: int = 40) -> list[Chunk]:
+    chunks: list[Chunk] = []
+    section_by_doc: dict[str, str] = {}
+    for page in pages:
+        section = detect_section(page.text, section_by_doc.get(page.doc, ""))
+        section_by_doc[page.doc] = section
+        for i, text in enumerate(split_words(page.text, size, overlap)):
+            chunks.append(
+                Chunk(
+                    chunk_id=f"{page.doc}:p{page.page}:c{i}",
+                    doc=page.doc,
+                    page=page.page,
+                    section=section,
+                    text=text,
+                )
+            )
+    return chunks
