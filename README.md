@@ -126,8 +126,8 @@ about 0.02, or a few partial claims, are run-to-run noise: runs 3, 4 and 6 are
 better than v1, not different from each other on these numbers. Run 6's gain is
 in the three answers the manual review flagged, which the automatic metrics did
 not catch (see below). Run 5 was a first draft of prompt v3 that made a07 worse;
-it was discarded. A full run of 40 questions plus judging costs about
-$1.25.
+it was discarded. A full run of 40 questions plus judging cost about
+$1.25 before the omission check and about $1.75 with it.
 
 **What changed**
 
@@ -238,7 +238,8 @@ and again by `claude-opus-5-5`, reusing the same cached answers.
   by either judge, only 5 by both. Disagreements are borderline cases such as
   "CVD" paraphrased as "heart disease" (a29) or a dropped "in patients with
   combined neuropathy and ischaemia" (a12, a14).
-- **Neither judge checks what an answer leaves out.** Both scored the run 4
+- **Neither judge checks what an answer leaves out** (the omission check
+  below was built for this). Both scored the run 4
   answers that the manual review flagged (a07, a13) as fully supported,
   because the rubric checks each claim against its source, not omissions.
 
@@ -251,6 +252,44 @@ JUDGE_MODEL=claude-sonnet-5-5 MOCK_LLM=0 uv run python evals/run_evals.py --use-
 MOCK_LLM=0 uv run python evals/run_evals.py --use-cache   # same answers, only judging is paid
 uv run python evals/compare_judges.py evals/runs/<first>.jsonl evals/runs/<second>.jsonl
 ```
+
+### Omission check
+
+Both judges score each claim against its source, so they cannot see what an
+answer leaves out. `omission_check` (`src/afya_guide_rag/judge.py`) is a
+second judge question: given the question, **every** passage the answer model
+was sent, and the answer, list what is missing and mark it "important" if
+leaving it out could change what the CHW does (a danger sign, when to refer,
+a deciding threshold, a step). Clinic-only treatment and doses are excluded.
+
+**Checked against the human review first** (`evals/validate_omissions.py`,
+run 4 answers, $0.14):
+
+| Answer | Reviewer: something left out? | Omission check | |
+|---|---|---|---|
+| a07 low blood sugar | Yes | Yes: "unconscious or can no longer drink, refer urgently" | agrees |
+| a13 foot care | Yes | Yes: the urgent foot-referral list, p. 34 | agrees |
+| a17, a19, a24 | No | No | agrees |
+| a29 the 5As | Yes | No | the missing table was never sent, and the check only sees what was sent; a retrieval miss, flagged by the coverage note instead |
+| a11 urgent referral | No | Yes: severe infection, heart failure signs (routed referral pages) | likely real: the reviewer checked only the cited page, and the answer holds 5 points |
+| a02 diabetes cut-off | No | Yes: "test urine ketones if ≥18 mmol/L" | over-flag: beyond the question |
+
+It caught both safety omissions the reviewer found, with 2 extra flags in 8.
+I did not change the rubric after this, so these 8 stay a fair test.
+
+**On the full eval** (v3 answers, [`evals/results_omissions.md`](evals/results_omissions.md)),
+it flags **12 of 30 answers** with at least one important omission. That
+number is not a failure rate. Read item by item, some flags look real (a11's
+other urgent criteria; a13's non-urgent foot referral; a01, signs of acute
+deterioration without "refer urgently"), and some are not: a22 asks for "show
+the correct dose", which the rubric excludes and the assistant must never
+give, and a18 brings in treatment thresholds to a question about measuring
+blood pressure. Its precision on these 12 has not been measured; that needs a
+person to label them. So it is a review queue, not a score: it points a
+reviewer at the answers most likely to be missing something.
+
+Cost: about $0.017 per answer, so judging a full run now costs about $1.25
+on top of the answers.
 
 **Decisions made from the evals**
 
@@ -310,8 +349,8 @@ uv run python evals/compare_judges.py evals/runs/<first>.jsonl evals/runs/<secon
   differently worded question could land on the wrong side.
 - No clinician has reviewed the answers; the one manual review so far was a
   first pass by an AI assistant. Faithfulness comes from an LLM judge; a second
-  model agrees on the score but not on which claims are partial, and neither
-  judge checks for omissions.
+  model agrees on the score but not on which claims are partial, and the
+  omission check that covers gaps has unmeasured precision (it over-flags).
 - The eval set is small (40 questions) and written by the developer, so
   differences of one or two questions are noise.
 - Referral routing was designed after seeing a23 fail, so the eval set does

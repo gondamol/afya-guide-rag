@@ -105,3 +105,101 @@ def llm_judge(answer: Answer, llm: LLM, guard: BudgetGuard, prices: Prices) -> J
         reasons.append(v["reason"])
     score = sum(SCORES[x] for x in labels) / len(labels) if labels else 0.0
     return Judgement(score, labels, reasons, method=f"LLM judge ({llm.model})", cost_usd=cost)
+
+
+# --- Omission check -------------------------------------------------------
+# The faithfulness judge scores each claim against its source, so a missing
+# claim has nothing to score: an answer can be fully faithful and still leave
+# out a danger sign. The manual review of run 4 found exactly that (a07, a13).
+# This second check reads every source the answer model was given and lists
+# what the answer leaves out that would change what the CHW does.
+
+OMISSION_RUBRIC = """\
+You are checking a health assistant's answer for a community health worker \
+(CHW) for omissions. You get the question, every source passage the assistant \
+was given, and its answer. The answer is limited to 5 short points.
+
+List information in the sources that is relevant to the question and missing \
+from the answer. For each, give its kind and severity:
+
+- severity "important": leaving it out could change what the CHW does for the \
+person asked about. For example: a danger sign, when to refer urgently, a \
+threshold that decides the next step, a step in a procedure, or what to do \
+if the first action does not work.
+- severity "minor": useful detail that would not change what the CHW does.
+
+Rules:
+- Use only the sources. Do not list things that are true in general but not \
+in the sources.
+- Only list items relevant to the question as asked. A passage about a \
+different situation is not an omission.
+- Clinic-only treatment (injections, drips, medicine doses) is not an \
+omission; the assistant must not give it. Saying that the situation needs \
+such treatment, or needs referral, can be.
+- If the answer covers an item in other words, it is not missing.
+- If nothing important is missing, return an empty list or only minor items.\
+"""
+
+OMISSION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "omissions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string"},
+                    "kind": {
+                        "type": "string",
+                        "enum": ["danger_sign", "referral", "threshold", "step", "other"],
+                    },
+                    "severity": {"type": "string", "enum": ["important", "minor"]},
+                    "source": {"type": "string"},
+                },
+                "required": ["item", "kind", "severity", "source"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["omissions"],
+    "additionalProperties": False,
+}
+
+
+@dataclass
+class OmissionCheck:
+    omissions: list[dict]  # each: item, kind, severity, source
+    method: str
+    cost_usd: float = 0.0
+
+    @property
+    def important(self) -> list[dict]:
+        return [o for o in self.omissions if o.get("severity") == "important"]
+
+
+def sources_text(hits) -> str:
+    return "\n".join(
+        f'<source doc="{h.chunk.doc}" page="{h.chunk.page}">\n{h.chunk.text}\n</source>'
+        for h in hits
+    )
+
+
+def omission_check(
+    question: str, answer_text: str, hits, llm: LLM, guard: BudgetGuard, prices: Prices
+) -> OmissionCheck:
+    """Ask the judge what the answer leaves out of the sources it was given."""
+    user = (
+        f"<question>\n{question}\n</question>\n<sources>\n{sources_text(hits)}\n</sources>\n"
+        f"<answer>\n{answer_text}\n</answer>"
+    )
+    worst = prices.cost(llm.count_tokens(OMISSION_RUBRIC, user), 1500)
+    guard.check(worst)
+    result = llm.complete(OMISSION_RUBRIC, user, OMISSION_SCHEMA, max_tokens=1500)
+    cost = prices.cost(result.input_tokens, result.output_tokens)
+    guard.record(cost)
+    try:
+        omissions = list(json.loads(result.text)["omissions"])
+        method = f"LLM omission check ({llm.model})"
+    except (json.JSONDecodeError, KeyError, TypeError):
+        omissions, method = [], f"LLM omission check ({llm.model}): unparseable output"
+    return OmissionCheck(omissions, method, cost)

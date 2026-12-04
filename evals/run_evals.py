@@ -29,7 +29,7 @@ from afya_guide_rag.budget import Budget, BudgetExceeded, BudgetGuard, Prices
 from afya_guide_rag.cache import ResponseCache
 from afya_guide_rag.config import Settings
 from afya_guide_rag.generate import PROMPT_VERSION, Assistant
-from afya_guide_rag.judge import lexical_judge, llm_judge
+from afya_guide_rag.judge import lexical_judge, llm_judge, omission_check
 from afya_guide_rag.llm import AnthropicLLM
 from afya_guide_rag.retrieve import Retriever
 
@@ -65,13 +65,21 @@ def evaluate(settings: Settings, questions: list[dict], use_cache: bool) -> tupl
         top5 = retriever.search(q["question"], 5, routes=False)
         answer = assistant.ask(q["question"])
         cited = [(c.doc, c.page) for claim in answer.claims for c in claim.citations]
-        judgement = None
+        judgement = omissions = None
         if answer.status == "answered" and answer.claims:
             if judge_llm is None:
                 judgement = lexical_judge(answer)
             else:
                 try:
                     judgement = llm_judge(answer, judge_llm, run_guard, prices)
+                    omissions = omission_check(
+                        answer.question_scrubbed,
+                        answer.text,
+                        answer.hits,
+                        judge_llm,
+                        run_guard,
+                        prices,
+                    )
                 except BudgetExceeded as exc:
                     print(f"judge skipped for {q['id']}: {exc}", file=sys.stderr)
         rows.append(
@@ -94,7 +102,10 @@ def evaluate(settings: Settings, questions: list[dict], use_cache: bool) -> tupl
                 "judge_labels": judgement.labels if judgement else [],
                 "judge_reasons": judgement.reasons if judgement else [],
                 "judge_method": judgement.method if judgement else None,
-                "judge_cost_usd": judgement.cost_usd if judgement else 0.0,
+                "judge_cost_usd": (judgement.cost_usd if judgement else 0.0)
+                + (omissions.cost_usd if omissions else 0.0),
+                "omissions": omissions.omissions if omissions else None,
+                "important_omissions": len(omissions.important) if omissions else None,
                 "latency_s": round(answer.latency_s, 3),
                 "cost_usd": answer.cost_usd,
                 "est_live_cost_usd": answer.est_live_cost_usd,
@@ -121,6 +132,7 @@ def summarise(rows: list[dict]) -> dict:
     faith = [r["faithfulness"] for r in rows if r["faithfulness"] is not None]
     lat = [r["latency_s"] for r in rows]
     called = [r for r in rows if r["input_tokens"]]
+    checked = [r for r in answered if r.get("important_omissions") is not None]
     return {
         "retrieval_hit@5": pct(sum(r["retrieval_hit"] for r in ans), len(ans)),
         "source_hit (gold page among all sources sent)": pct(
@@ -135,6 +147,11 @@ def summarise(rows: list[dict]) -> dict:
         "claims_partial_or_unsupported": (
             f"{sum(lab != 'supported' for r in rows for lab in r['judge_labels'])}"
             f" of {sum(len(r['judge_labels']) for r in rows)}"
+        ),
+        "answers_with_important_omission (omission check)": (
+            pct(sum(r["important_omissions"] > 0 for r in checked), len(checked))
+            if checked
+            else "n/a (live judge only)"
         ),
         "answers_flagged_partial_coverage": pct(
             sum(r.get("coverage") == "partial" for r in answered), len(answered)
@@ -165,6 +182,9 @@ def failure_lines(rows: list[dict]) -> list[str]:
                     f"- **{r['id']}** answered but cited no gold page "
                     f"(cited {', '.join(f'{d} p{p}' for d, p in r['cited'])})."
                 )
+            for o in r.get("omissions") or []:
+                if o.get("severity") == "important":
+                    lines.append(f"- **{r['id']}** leaves out: {o['item']} ({o['source']}).")
             if r["faithfulness"] is not None and r["faithfulness"] < 1:
                 lines.append(
                     f"- **{r['id']}** faithfulness {r['faithfulness']:.2f} "
