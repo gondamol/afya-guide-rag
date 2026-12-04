@@ -1,6 +1,6 @@
 # Evaluation results
 
-Generated 2026-12-04 15:43 UTC by `evals/run_evals.py`.
+Generated 2026-12-04 15:46 UTC by `evals/run_evals.py`.
 
 | Setting | Value |
 |---|---|

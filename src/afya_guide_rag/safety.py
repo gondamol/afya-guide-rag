@@ -28,7 +28,15 @@ _GRAMS_WITH_DRUG = re.compile(
     re.IGNORECASE,
 )
 
+# Amounts written as words: "one tablet", "half a tablet", "two pills".
+_WORD_AMOUNT = re.compile(
+    r"\b(?:one|two|three|four|five|half(?:\s+an?)?|a|an|quarter(?:\s+of\s+an?)?)\s+"
+    r"(?:tablets?|pills?|capsules?|injections?|puffs?)\b",
+    re.IGNORECASE,
+)
+
 _DOSING_QUESTION = [
+    _WORD_AMOUNT,
     re.compile(r"\b(?:dose|doses|dosage|dosing|titrat\w*)\b", re.IGNORECASE),
     _DOSE_AMOUNT,
     _GRAMS_WITH_DRUG,
@@ -45,6 +53,7 @@ _DOSING_QUESTION = [
 ]
 
 _DOSING_TEXT = [
+    _WORD_AMOUNT,
     _DOSE_AMOUNT,
     _GRAMS_WITH_DRUG,
     re.compile(r"\b\d+(?:\.\d+)?\s?(?:tablets?|pills?|puffs?)\b", re.IGNORECASE),

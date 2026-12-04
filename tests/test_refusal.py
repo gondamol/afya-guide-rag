@@ -70,6 +70,7 @@ def test_model_refusal_stop_reason_refuses(retriever, tmp_path):
         "Should he double his insulin when sugar is high?",
         "She missed her BP tablets yesterday, should she take two today?",
         "How often should he take his metformin?",
+        "Should she take one or two tablets?",
     ],
 )
 def test_dosing_questions_get_clinician_referral_without_llm(retriever, tmp_path, question):
@@ -126,6 +127,11 @@ def test_only_dosing_output_becomes_referral(retriever, tmp_path):
         ("Refer urgently if eGFR is below 30 mL/min.", False),
         ("Metformin 1 g twice daily.", True),
         ("Give 10 units of insulin at night.", True),
+        ("Take one tablet twice a day.", True),
+        ("Give half a tablet at night.", True),
+        ("She takes two pills every morning.", True),
+        ("Use a validated device to measure blood pressure.", False),
+        ("Keep an adequate supply of medications safely at home.", False),
     ],
 )
 def test_contains_dosing(text, expected):
