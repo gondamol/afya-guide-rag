@@ -41,7 +41,7 @@ flowchart LR
     Q[CHW question] --> PII[PII scrubber<br/>names, +254/07xx/01xx phones,<br/>IDs, passports, emails, dates]
     PII --> DOSE{Dosing<br/>question?}
     DOSE -- yes --> REF[Clinician referral<br/>no API call]
-    DOSE -- no --> RET[Retrieve top 5 chunks<br/>FAISS + bge-small]
+    DOSE -- no --> RET[Retrieve top 5 chunks<br/>FAISS + bge-small<br/>+ referral sections<br/>for referral questions]
     RET --> GATE{Top score<br/>≥ 0.66?}
     GATE -- no --> NC["Not covered in the<br/>guidance I have"]
     GATE -- yes --> BUD{Budget check<br/>session + run cap}
@@ -65,7 +65,9 @@ flowchart LR
    `hashing` option needs no download and is what tests and CI use.
 3. **Retrieve** (`retrieve.py`): FAISS inner-product search over unit vectors.
    An optional `hybrid` mode fuses BM25 keyword ranking by reciprocal rank.
-   It scored lower on the eval set, so `dense` is the default.
+   It scored lower on the eval set, so `dense` is the default. Questions about
+   referring someone also get the opening chunks of every section headed
+   "referral" (see Evaluation for why).
 4. **Generate** (`generate.py`, `llm.py`): Claude (`ANTHROPIC_MODEL`, default
    `claude-opus-5-5`) returns JSON in a fixed schema: a status and a list of
    claims, each with the ids of the sources that support it. The code, not the
@@ -101,49 +103,60 @@ refusal rate on out-of-scope questions, latency and cost, and writes
 ### Latest results (live, 2026-12-04)
 
 Answer model and judge: `claude-opus-5-5` (effort `low`). Full table and
-per-question rows: [`evals/results.md`](evals/results.md). Three live runs so
-far; the third is current.
+per-question rows: [`evals/results.md`](evals/results.md). Four live runs so
+far; the fourth is current.
 
-| Metric | Run 1 (v1) | Run 2 (v1, repeat) | **Run 3 (v2, current)** |
+| Metric | Run 1 (v1) | Run 3 (v2) | **Run 4 (v2 + referral routing, current)** |
 |---|---|---|---|
-| Retrieval hit@5 | 93% (28/30) | 93% (28/30) | **97%** (29/30) |
+| Retrieval hit@5 (top-5 chunks) | 93% (28/30) | 97% (29/30) | **97%** (29/30) |
+| Gold page among all sources sent | 93% | 97% | **100%** (30/30) |
 | Answer rate on answerable questions | 100% | 100% | **100%** (30/30) |
-| Citation accuracy (cites a gold page) | 93% | 93% | **93%** (28/30) |
-| Citation precision | 62% | 63% | **68%** |
-| Faithfulness (LLM judge) | 0.94 | 0.92 | **0.97** |
-| Claims judged partial or unsupported | 16 of 144 | not counted | **9 of 138** (0 unsupported) |
-| Answers flagged "may be incomplete" | n/a | n/a | 2 of 30 (a23, a29) |
+| Citation accuracy (cites a gold page) | 93% | 93% | **97%** (29/30) |
+| Citation precision | 62% | 68% | **70%** |
+| Faithfulness (LLM judge) | 0.94 | 0.97 | **0.96** |
+| Claims judged partial or unsupported | 16 of 144 | 9 of 138 | **11 of 141** (0 unsupported) |
+| Answers flagged "may be incomplete" | n/a | 2 (a23, a29) | **1** (a29) |
 | Out-of-scope refusal | 100% | 100% | **100%** (10/10) |
-| Latency, answered questions | 3.9 s | n/a | 4.2 s mean (6.1 s p95, all questions) |
-| Cost per answered question | $0.017 | $0.017 | $0.018 |
+| Latency, answered questions | 3.9 s | 4.2 s | **4.3 s** mean |
+| Cost per answered question | $0.017 | $0.018 | **$0.018** ($0.023–0.028 for referral questions) |
 
-Runs 1 and 2 used identical settings, so the 0.92 to 0.94 spread is run-to-run
-noise; the 0.97 in run 3 is above that range but only by a few claims. A full
-run of 40 questions plus judging costs about $1.20.
+Run 2 repeated run 1's settings and scored faithfulness 0.92, so differences of
+about 0.02 are run-to-run noise: runs 3 and 4 are better than v1, not
+different from each other. A full run of 40 questions plus judging costs about
+$1.25.
 
-**What changed between v1 and v2**
+**What changed**
 
-1. **Wrapped section headings** (`chunk.py`). Headings such as "3 Identifying
-   emergencies / and need for referral" span two lines, and only the first was
-   kept, so "referral" never reached the embedding. Joining them fixed 13
-   section labels and lifted hit@5 from 93% to 97% (a04 now retrieves its gold
-   page). The a23 referral list moved from rank 16 to rank 11, still outside
-   the top 5.
-2. **Prompt v2** (`generate.py`). The prompt now says to keep the source's
+1. **Wrapped section headings** (run 3, `chunk.py`). Headings such as "3
+   Identifying emergencies / and need for referral" span two lines, and only
+   the first was kept. Joining them fixed 13 section labels and lifted hit@5
+   from 93% to 97% (a04 now retrieves its gold page).
+2. **Prompt v2** (run 3, `generate.py`). The prompt says to keep the source's
    conditions and hedges and not to add "so"/"because" links, and the answer
    schema has a `coverage` field. When the model reports `partial`, the answer
    ends with "the passages found may not cover everything... check the full
-   guidance or ask your supervisor". Faithfulness rose to 0.97, and a05 now
-   correctly says "certain guidelines recommend <130/80".
+   guidance or ask your supervisor". a05 now correctly says "certain
+   guidelines recommend <130/80".
+3. **Referral routing** (run 4, `retrieve.py`). The referral list (HEARTS
+   protocols pp. 38–39) ranked 11th for a23, because its items ("Aged under 40
+   years with BP ≥140/90") never say "referral"; only the heading does. A
+   question that mentions referring now also gets the first 4 chunks of every
+   section whose heading says "referral". a23 is now answered in full, urgent
+   and non-urgent criteria, citing pp. 38–39, with every claim judged
+   supported. The top hit is unchanged, so the relevance gate is too.
 
-**Tried and rejected for a23:** cross-encoder re-ranking (ms-marco MiniLM L-6
-and L-12: 29/30, still missing a23, and ~2 s slower per question), diversity
-re-ranking (MMR: no gain at λ≥0.8, losses below), hybrid BM25 (28/30), and
-sending 8 or 10 passages (a23 still missed). Pushing that one page up further
-would mean tuning on the test question itself.
+**How the a23 fix was chosen, honestly.** Things tried first and dropped:
+cross-encoder re-ranking (ms-marco MiniLM L-6 and L-12: still missed a23, ~2 s
+slower), diversity re-ranking (MMR), hybrid BM25, sending 8–10 passages, and
+a general "best-matching section" step. The last one was compared on 7
+separate development questions (`evals/dev_retrieval.py`), where it neither
+helped nor hurt, and on a23 it picked the general HYPERTENSION section.
+Routing is a fixed rule with no tuned numbers, but I chose it after seeing a23
+fail, so a23 passing is not independent evidence. A fresh set of referral
+questions is the real test (see Limitations).
 
 **What the remaining "partial" claims are.** The judge scores each claim as
-supported (1), partial (0.5) or unsupported (0). In run 3 the partial claims
+supported (1), partial (0.5) or unsupported (0). In runs 3–4 the partial claims
 drop a condition the source attached (a12, a14: "in patients with combined
 neuropathy and ischaemia"), add a detail ("feet and legs", a10), or add a
 framing such as "another WHO guide says" (a04, a25). None added a dose. Judge
@@ -203,13 +216,12 @@ disagree on many claims, trust the human review over either.
 
 ## Known failure cases
 
-- **a23, "When should a person with high blood pressure be referred?"**: the
-  referral list (HEARTS protocols pp. 38–39) is still outside the top 5 (rank
-  11). The model answers from nearby pages (protocols pp. 12–14), accurately
-  but incompletely. Since prompt v2 it marks the answer as partial, and the
-  user sees "may not cover everything... check the full guidance". That makes
-  the gap visible but does not close it; the fix is better retrieval for
-  list-style pages (see What I'd change, in the case study).
+- **Lists whose items don't share the question's words.** a23's referral list
+  was missed until referral routing was added (run 4). Routing covers only
+  referral. Another list with the same shape, such as a question about "danger
+  signs" whose list sits under a different heading, could still be missed.
+  Prompt v2 then marks the answer as possibly incomplete, which makes the gap
+  visible but does not close it.
 - **Gold labels are narrower than the guidance.** a09 (kidney screening) was
   answered correctly ("once a year") from HEARTS protocols p. 36, but the gold
   page is HEARTS D p. 22, so it counts as a citation miss. a04 had the same
@@ -244,6 +256,12 @@ disagree on many claims, trust the human review over either.
   model as the answerer.
 - The eval set is small (40 questions) and written by the developer, so
   differences of one or two questions are noise.
+- Referral routing was designed after seeing a23 fail, so the eval set does
+  not test it independently. It needs new referral questions written by
+  someone else.
+- Routing makes referral answers longer and dearer (up to 11 passages,
+  about $0.028 against $0.018), and triggers on any mention of "refer",
+  including "refer to the table".
 - The PDFs are CC BY-NC-SA, so this project and any deployment of it must be
   non-commercial.
 
