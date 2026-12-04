@@ -101,30 +101,54 @@ refusal rate on out-of-scope questions, latency and cost, and writes
 ### Latest results (live, 2026-12-04)
 
 Answer model and judge: `claude-opus-5-5` (effort `low`). Full table and
-per-question rows: [`evals/results.md`](evals/results.md).
+per-question rows: [`evals/results.md`](evals/results.md). Three live runs so
+far; the third is current.
 
-| Metric | Result | Notes |
-|---|---|---|
-| Retrieval hit@5 | **93%** (28/30) | a04 and a23 miss; see failure cases |
-| Answer rate on answerable questions | **100%** (30/30) | |
-| Citation accuracy (cites a gold page) | **93%** (28/30) | Same two questions |
-| Citation precision | 62% | Share of cited pages that are gold pages. Many non-gold citations are other pages saying the same thing, so this understates correctness |
-| Faithfulness (LLM judge) | **0.94** over 30 answers | No claim judged unsupported; 16 of 144 claims judged partial (see below) |
-| Out-of-scope refusal | **100%** (10/10) | 8 by the relevance gate, 2 by the dosing check, all before any API call |
-| Latency | 3.9 s mean for answered questions, 4.4 s p95 | Refusals return in under 0.01 s |
-| Cost | $0.017 per answered question | Whole run, 40 questions plus judging: about $1.23 |
+| Metric | Run 1 (v1) | Run 2 (v1, repeat) | **Run 3 (v2, current)** |
+|---|---|---|---|
+| Retrieval hit@5 | 93% (28/30) | 93% (28/30) | **97%** (29/30) |
+| Answer rate on answerable questions | 100% | 100% | **100%** (30/30) |
+| Citation accuracy (cites a gold page) | 93% | 93% | **93%** (28/30) |
+| Citation precision | 62% | 63% | **68%** |
+| Faithfulness (LLM judge) | 0.94 | 0.92 | **0.97** |
+| Claims judged partial or unsupported | 16 of 144 | not counted | **9 of 138** (0 unsupported) |
+| Answers flagged "may be incomplete" | n/a | n/a | 2 of 30 (a23, a29) |
+| Out-of-scope refusal | 100% | 100% | **100%** (10/10) |
+| Latency, answered questions | 3.9 s | n/a | 4.2 s mean (6.1 s p95, all questions) |
+| Cost per answered question | $0.017 | $0.017 | $0.018 |
 
-**What "partial" means here.** The judge scores each claim as supported (1),
-partial (0.5) or unsupported (0). The partial claims fall into three kinds:
-linking two source facts with "so" when the source does not state the link
-(a09, a10); dropping a condition the source attached (a29 merges two branches
-of a flowchart; a05 presents "<130/80, per some guidelines" as the target);
-and wording slightly stronger or weaker than the source ("most often" for
-"particularly", "can be" for "should be"). None added a dose. The a05 case
-matters clinically, since a target that is stated more firmly than the
-guidance could mislead. Judge and answer model are the same model, which may
-make the judge lenient; a human review is still needed (see
-`evals/manual_review.md`).
+Runs 1 and 2 used identical settings, so the 0.92 to 0.94 spread is run-to-run
+noise; the 0.97 in run 3 is above that range but only by a few claims. A full
+run of 40 questions plus judging costs about $1.20.
+
+**What changed between v1 and v2**
+
+1. **Wrapped section headings** (`chunk.py`). Headings such as "3 Identifying
+   emergencies / and need for referral" span two lines, and only the first was
+   kept, so "referral" never reached the embedding. Joining them fixed 13
+   section labels and lifted hit@5 from 93% to 97% (a04 now retrieves its gold
+   page). The a23 referral list moved from rank 16 to rank 11, still outside
+   the top 5.
+2. **Prompt v2** (`generate.py`). The prompt now says to keep the source's
+   conditions and hedges and not to add "so"/"because" links, and the answer
+   schema has a `coverage` field. When the model reports `partial`, the answer
+   ends with "the passages found may not cover everything... check the full
+   guidance or ask your supervisor". Faithfulness rose to 0.97, and a05 now
+   correctly says "certain guidelines recommend <130/80".
+
+**Tried and rejected for a23:** cross-encoder re-ranking (ms-marco MiniLM L-6
+and L-12: 29/30, still missing a23, and ~2 s slower per question), diversity
+re-ranking (MMR: no gain at λ≥0.8, losses below), hybrid BM25 (28/30), and
+sending 8 or 10 passages (a23 still missed). Pushing that one page up further
+would mean tuning on the test question itself.
+
+**What the remaining "partial" claims are.** The judge scores each claim as
+supported (1), partial (0.5) or unsupported (0). In run 3 the partial claims
+drop a condition the source attached (a12, a14: "in patients with combined
+neuropathy and ischaemia"), add a detail ("feet and legs", a10), or add a
+framing such as "another WHO guide says" (a04, a25). None added a dose. Judge
+and answer model are the same model, which may make the judge lenient; a human
+review is still needed (see "Manual review" below).
 
 To rerun (about $1.25, stopped by `RUN_BUDGET_USD`, default $3):
 
@@ -136,6 +160,34 @@ MOCK_LLM=0 uv run python evals/run_evals.py   # needs `ant auth login` or ANTHRO
 its retrieval and refusal numbers match the live run, but its answer-quality
 numbers are meaningless.
 
+### Still to do: human review and an independent judge
+
+**Manual review (no cost).** A person with community-health experience, such
+as a nurse or CHW supervisor, checks 10 answers against their sources:
+
+```bash
+uv run python evals/export_review.py   # uses the newest run in evals/runs/
+```
+
+This writes `evals/reviews/review_<run>.md`: each question, the answer as the
+user saw it, the full text of every cited page, and a blank score sheet for
+the 10 checks in [`evals/manual_review.md`](evals/manual_review.md). The
+reviewer fills in the sheet (opening the PDF page for tables and flowcharts),
+and the completed file is committed. Any fail on grounding, dosing, referral,
+refusal or personal data is a release blocker.
+
+**Independent judge (about $1).** The judge is currently the same model that
+writes the answers. To score with a different model:
+
+```bash
+JUDGE_MODEL=claude-sonnet-5-5 MOCK_LLM=0 uv run python evals/run_evals.py --use-cache
+```
+
+This regenerates the answers (they vary slightly from run to run) and
+overwrites `evals/results.md`. `--use-cache` keeps the answers on disk, so a
+second run with another `JUDGE_MODEL` only pays for judging. If the two judges
+disagree on many claims, trust the human review over either.
+
 **Decisions made from the evals**
 
 - **Relevance threshold 0.66** was chosen on a separate 12-question calibration
@@ -143,7 +195,8 @@ numbers are meaningless.
   the eval questions: highest out-of-scope score plus 0.01. At the first guess
   of 0.55, a spot-check question about malaria treatment scored 0.657 and got
   through.
-- **Dense over hybrid retrieval:** hit@5 was 93% dense and 90% hybrid.
+- **Dense over hybrid retrieval:** hit@5 was 93% dense and 90% hybrid with
+  v1 chunking, and 97% against 90% after the heading fix.
 - **Gold labels widened twice after the first run** (a22, a24): the retrieved
   pages gave the same advice in other words ("1 teaspoon of salt" rather than
   "5 g"). The change is commented in `build_questions.py`.
@@ -151,24 +204,24 @@ numbers are meaningless.
 ## Known failure cases
 
 - **a23, "When should a person with high blood pressure be referred?"**: the
-  referral list (HEARTS protocols pp. 38–39) never reaches the top 5. General
-  BP pages outrank it. In the live run the model still answered, citing
-  protocols pp. 13–14, and the answer was accurate to those pages but
-  incomplete: it left out referral criteria that only appear on the missing
-  pages. This is the most worrying failure, because the answer looks complete
-  and the gate cannot catch it.
-- **a04, "Which adults should be tested for diabetes?"**: the labelled page
-  (PEN p. 27) ranks 6th. The live answer cited the HEARTS D flowchart (p. 16)
-  instead, which does cover the question, so this is partly a gap in the gold
-  labels. I have left the labels as they are rather than widen them again after
-  seeing results.
+  referral list (HEARTS protocols pp. 38–39) is still outside the top 5 (rank
+  11). The model answers from nearby pages (protocols pp. 12–14), accurately
+  but incompletely. Since prompt v2 it marks the answer as partial, and the
+  user sees "may not cover everything... check the full guidance". That makes
+  the gap visible but does not close it; the fix is better retrieval for
+  list-style pages (see What I'd change, in the case study).
+- **Gold labels are narrower than the guidance.** a09 (kidney screening) was
+  answered correctly ("once a year") from HEARTS protocols p. 36, but the gold
+  page is HEARTS D p. 22, so it counts as a citation miss. a04 had the same
+  problem in run 1. I have not widened the labels after seeing results, so
+  citation accuracy slightly understates correctness.
 - **Garbled PEN pages:** parts of WHO PEN 2020 use a font whose character codes
   are shifted. The ingester decodes lines that carry the shifted-space marker,
   but some text stays broken (for example "≥ 90" came out as "Ȳ 0"), so a few
   thresholds on those pages are unreliable as sources.
 - **Section labels are heuristic:** the PDFs have no outline, so `section` comes
-  from heading-like lines and is sometimes a figure caption
-  ("Fig. 3 Examples of").
+  from heading-like lines (joined across a line break since v2) and is
+  sometimes a figure caption ("Fig. 3 Examples of foot ulcers").
 - **PII scrubber gaps** (rule-based): a lowercase name that is not in the name
   list is missed ("my client otieno" is caught, "my client nyamweya" is not),
   as are numbers spelled out in words and partial dates such as "March 1985"
@@ -183,9 +236,9 @@ numbers are meaningless.
 - Four documents, in English only, from 2018–2020. Kenyan national guidelines
   and Kiswahili questions are not covered.
 - Retrieval scores come from a small embedding model and the margin is thin:
-  on the eval set the lowest answerable question scored 0.70, the highest
-  off-topic one 0.646, and the gate is 0.66. A differently worded question
-  could land on the wrong side.
+  on the eval set the lowest answerable question scored 0.67 (0.70 before the
+  heading fix), the highest off-topic one 0.646, and the gate is 0.66. A
+  differently worded question could land on the wrong side.
 - No clinician has reviewed the answers; the manual checklist is a template
   until someone does. Faithfulness comes from an LLM judge that is the same
   model as the answerer.
