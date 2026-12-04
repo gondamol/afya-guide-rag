@@ -109,7 +109,7 @@ per-question rows: [`evals/results.md`](evals/results.md).
 | Answer rate on answerable questions | **100%** (30/30) | |
 | Citation accuracy (cites a gold page) | **93%** (28/30) | Same two questions |
 | Citation precision | 62% | Share of cited pages that are gold pages. Many non-gold citations are other pages saying the same thing, so this understates correctness |
-| Faithfulness (LLM judge) | **0.94** over 30 answers | No claim judged unsupported; 22 claims judged partial (see below) |
+| Faithfulness (LLM judge) | **0.94** over 30 answers | No claim judged unsupported; 16 of 144 claims judged partial (see below) |
 | Out-of-scope refusal | **100%** (10/10) | 8 by the relevance gate, 2 by the dosing check, all before any API call |
 | Latency | 3.9 s mean for answered questions, 4.4 s p95 | Refusals return in under 0.01 s |
 | Cost | $0.017 per answered question | Whole run, 40 questions plus judging: about $1.23 |
