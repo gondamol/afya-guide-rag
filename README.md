@@ -173,9 +173,10 @@ questions is the real test (see Limitations).
 supported (1), partial (0.5) or unsupported (0). In runs 3–4 the partial claims
 drop a condition the source attached (a12, a14: "in patients with combined
 neuropathy and ischaemia"), add a detail ("feet and legs", a10), or add a
-framing such as "another WHO guide says" (a04, a25). None added a dose. Judge
-and answer model are the same model, which may make the judge lenient; a human
-review is still needed (see "Manual review" below).
+framing such as "another WHO guide says" (a04, a25). None added a dose. A second
+judge model gives the same score but flags different claims as partial (see
+"Independent judge" below), and the human review found omissions neither
+judge checks for (see "Manual review").
 
 To rerun (about $1.25, stopped by `RUN_BUDGET_USD`, default $3):
 
@@ -215,20 +216,41 @@ the eval set, so run 6 fixing a07, a11 and a13 is not independent evidence
 either. Regenerate the page for the current run with
 `uv run python evals/export_review.py`.
 
-**Still to do:** a review by a nurse, clinical officer or CHW supervisor, and
-an independent judge.
+**Still to do:** a review by a nurse, clinical officer or CHW supervisor.
 
-**Independent judge (about $1).** The judge is currently the same model that
-writes the answers. To score with a different model:
+### Independent judge
+
+The judge was the same model that writes the answers, which might make it
+lenient. To test that, one set of v3 answers was judged twice: by
+`claude-sonnet-5-5` ([`evals/results_judge_sonnet.md`](evals/results_judge_sonnet.md))
+and again by `claude-opus-5-5`, reusing the same cached answers.
+
+| | Sonnet judge | Opus judge (same as answerer) |
+|---|---|---|
+| Faithfulness | 0.96 | 0.95 |
+| Claims judged partial | 10 of 145 | 13 of 145 |
+| Claims judged unsupported | 0 | 0 |
+
+- **The same-model judge was not more lenient.** Opus was slightly stricter.
+- **The judges agree on 132 of 145 claims (91%), but Cohen's kappa is only
+  0.39.** Almost every claim is "supported", so high raw agreement is easy.
+  On *which* claims are partial they mostly disagree: 18 claims were flagged
+  by either judge, only 5 by both. Disagreements are borderline cases such as
+  "CVD" paraphrased as "heart disease" (a29) or a dropped "in patients with
+  combined neuropathy and ischaemia" (a12, a14).
+- **Neither judge checks what an answer leaves out.** Both scored the run 4
+  answers that the manual review flagged (a07, a13) as fully supported,
+  because the rubric checks each claim against its source, not omissions.
+
+So the faithfulness score is stable across judges (±0.01), but individual
+"partial" labels are not reliable, and only a human review catches missing
+safety information. To repeat it (about $2):
 
 ```bash
 JUDGE_MODEL=claude-sonnet-5-5 MOCK_LLM=0 uv run python evals/run_evals.py --use-cache
+MOCK_LLM=0 uv run python evals/run_evals.py --use-cache   # same answers, only judging is paid
+uv run python evals/compare_judges.py evals/runs/<first>.jsonl evals/runs/<second>.jsonl
 ```
-
-This regenerates the answers (they vary slightly from run to run) and
-overwrites `evals/results.md`. `--use-cache` keeps the answers on disk, so a
-second run with another `JUDGE_MODEL` only pays for judging. If the two judges
-disagree on many claims, trust the human review over either.
 
 **Decisions made from the evals**
 
@@ -287,8 +309,9 @@ disagree on many claims, trust the human review over either.
   heading fix), the highest off-topic one 0.646, and the gate is 0.66. A
   differently worded question could land on the wrong side.
 - No clinician has reviewed the answers; the one manual review so far was a
-  first pass by an AI assistant. Faithfulness comes from an LLM judge that is the same
-  model as the answerer.
+  first pass by an AI assistant. Faithfulness comes from an LLM judge; a second
+  model agrees on the score but not on which claims are partial, and neither
+  judge checks for omissions.
 - The eval set is small (40 questions) and written by the developer, so
   differences of one or two questions are noise.
 - Referral routing was designed after seeing a23 fail, so the eval set does
