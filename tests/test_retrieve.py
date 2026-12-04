@@ -1,6 +1,9 @@
 import pytest
 
-from afya_guide_rag.embed import HashingEmbedder
+from afya_guide_rag.chunk import chunk_pages, group_sections
+from afya_guide_rag.embed import HashingEmbedder, build_index
+from afya_guide_rag.ingest import Page
+from afya_guide_rag.retrieve import Retriever
 
 
 def test_hashing_embedder_is_deterministic_and_unit_length():
@@ -73,3 +76,63 @@ def test_unknown_mode_rejected(index_dir):
 
     with pytest.raises(ValueError):
         Retriever.load(index_dir, mode="magic")
+
+
+ROUTING_PAGES = [
+    Page(
+        "synthetic-ref",
+        3,
+        "Measuring Blood Pressure\nTake two readings of blood pressure and use the lower "
+        "one. High blood pressure readings need a repeat visit.",
+    ),
+    Page(
+        "synthetic-ref",
+        9,
+        "Criteria for Referral\nRefer the person the same day if they have chest pain, "
+        "signs of stroke, or very high readings with symptoms.",
+    ),
+    Page(
+        "synthetic-ref",
+        10,
+        "Aged under forty with raised readings. Pregnant women with raised readings. "
+        "Readings that stay raised on two medicines.",
+    ),
+]
+
+
+def _routing_retriever(tmp_path):
+    out = tmp_path / "routing"
+    build_index(chunk_pages(ROUTING_PAGES), HashingEmbedder(), out)
+    return Retriever.load(out)
+
+
+def test_referral_question_gets_whole_referral_section(tmp_path):
+    r = _routing_retriever(tmp_path)
+    hits = r.search("When should a person with high blood pressure be referred?", k=1)
+    pages = [(h.chunk.doc, h.chunk.page) for h in hits]
+    # The continuation page has no "referral" word but belongs to the section.
+    assert ("synthetic-ref", 9) in pages and ("synthetic-ref", 10) in pages
+    assert len(pages) == len(set(pages))
+
+
+def test_routing_keeps_top_hit_first_for_the_gate(tmp_path):
+    r = _routing_retriever(tmp_path)
+    q = "When should high blood pressure be referred?"
+    assert r.search(q, k=1)[0].chunk == r.search(q, k=1, routes=False)[0].chunk
+
+
+def test_non_referral_question_is_not_routed(tmp_path):
+    r = _routing_retriever(tmp_path)
+    assert len(r.search("How do I take two blood pressure readings?", k=1)) == 1
+
+
+def test_routes_can_be_switched_off(tmp_path):
+    r = _routing_retriever(tmp_path)
+    assert len(r.search("When should someone be referred?", k=1, routes=False)) == 1
+
+
+def test_sections_group_consecutive_chunks():
+    chunks = chunk_pages(ROUTING_PAGES)
+    groups = group_sections(chunks)
+    sections = [chunks[g[0]].section for g in groups]
+    assert sections == ["Measuring Blood Pressure", "Criteria for Referral"]

@@ -111,3 +111,15 @@ def chunk_pages(pages: Iterable[Page], size: int = 180, overlap: int = 40) -> li
                 )
             )
     return chunks
+
+
+def group_sections(chunks: list[Chunk]) -> list[list[int]]:
+    """Indices of runs of consecutive chunks with the same document and section."""
+    groups: list[list[int]] = []
+    for i, c in enumerate(chunks):
+        prev = chunks[i - 1] if i else None
+        if prev and c.section and prev.doc == c.doc and prev.section == c.section:
+            groups[-1].append(i)
+        else:
+            groups.append([i])
+    return groups

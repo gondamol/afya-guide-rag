@@ -8,6 +8,14 @@ Two modes (RETRIEVAL_MODE):
 
 In both modes Hit.score is the dense cosine, so the relevance gate
 (MIN_RETRIEVAL_SCORE) means the same thing either way.
+
+Intent routes. Some questions are about *what to do* ("when should I refer?")
+more than about a topic, and the answer sits in a list whose heading carries
+the intent ("Identifying emergencies and need for referral") while its items
+do not ("Aged under 40 years with BP >=140/90"). Similarity search ranks such
+lists below general pages on the topic. For these intents, search() also
+returns the opening chunks of every section whose heading matches, after the
+top-k chunks. Each chunk keeps its own page, so citations stay exact.
 """
 
 from __future__ import annotations
@@ -22,7 +30,7 @@ from pathlib import Path
 import faiss
 import numpy as np
 
-from .chunk import Chunk
+from .chunk import Chunk, group_sections
 from .embed import Embedder, get_embedder
 
 _TOKEN = re.compile(r"[a-z0-9]+")
@@ -31,6 +39,17 @@ _STOP = frozenset(
     "should that the their this to was what when which who will with my".split()
 )
 RRF_K = 60  # standard constant from Cormack et al. (2009)
+
+# (question pattern, section-heading pattern). Referral is the only route: it is
+# the most safety-critical question a CHW asks, and both referral lists in the
+# corpus are under headings that say "referral".
+ROUTES = [
+    (
+        re.compile(r"\brefer(?:s|red|ring|ral|rals)?\b", re.IGNORECASE),
+        re.compile(r"referral", re.I),
+    ),
+]
+ROUTE_MAX_CHUNKS = 4  # per routed section: about 700 words, bounds the extra cost
 
 
 def tokenize(text: str) -> list[str]:
@@ -78,6 +97,7 @@ class Retriever:
         self.embedder = embedder
         self.mode = mode
         self.bm25 = BM25([tokenize(f"{c.section} {c.text}") for c in chunks])
+        self.sections = group_sections(chunks)
 
     @classmethod
     def load(
@@ -109,15 +129,30 @@ class Retriever:
         dense[ids[0][valid]] = scores[0][valid]
         return dense
 
-    def search(self, query: str, k: int = 5) -> list[Hit]:
+    def routed(self, query: str) -> list[int]:
+        """Chunk indices from sections whose heading matches the question's intent."""
+        out: list[int] = []
+        for question_pattern, heading_pattern in ROUTES:
+            if question_pattern.search(query):
+                for ids in self.sections:
+                    if heading_pattern.search(self.chunks[ids[0]].section):
+                        out += ids[:ROUTE_MAX_CHUNKS]
+        return out
+
+    def search(self, query: str, k: int = 5, routes: bool = True) -> list[Hit]:
+        """Top-k chunks, then (if routes) routed section chunks not already included."""
         dense = self._dense(query)
-        if self.mode == "dense":
-            order = np.argsort(-dense)[:k]
-        else:
-            fused = np.zeros(len(self.chunks), dtype=np.float32)
-            for scores in (dense, self.bm25.scores(tokenize(query))):
-                ranks = np.empty(len(scores), dtype=np.int64)
-                ranks[np.argsort(-scores, kind="stable")] = np.arange(len(scores))
-                fused += 1.0 / (RRF_K + ranks + 1)
-            order = np.argsort(-fused, kind="stable")[:k]
+        order = list(self._rank(query, dense)[:k])
+        if routes:
+            order += [i for i in self.routed(query) if i not in order]
         return [Hit(self.chunks[i], float(dense[i])) for i in order]
+
+    def _rank(self, query: str, dense: np.ndarray) -> np.ndarray:
+        if self.mode == "dense":
+            return np.argsort(-dense)
+        fused = np.zeros(len(self.chunks), dtype=np.float32)
+        for scores in (dense, self.bm25.scores(tokenize(query))):
+            ranks = np.empty(len(scores), dtype=np.int64)
+            ranks[np.argsort(-scores, kind="stable")] = np.arange(len(scores))
+            fused += 1.0 / (RRF_K + ranks + 1)
+        return np.argsort(-fused, kind="stable")

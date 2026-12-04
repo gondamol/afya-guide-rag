@@ -62,7 +62,7 @@ def evaluate(settings: Settings, questions: list[dict], use_cache: bool) -> tupl
     rows = []
     for q in questions:
         gold = {(g["doc"], g["page"]) for g in q["gold"]}
-        top5 = retriever.search(q["question"], 5)
+        top5 = retriever.search(q["question"], 5, routes=False)
         answer = assistant.ask(q["question"])
         cited = [(c.doc, c.page) for claim in answer.claims for c in claim.citations]
         judgement = None
@@ -82,6 +82,8 @@ def evaluate(settings: Settings, questions: list[dict], use_cache: bool) -> tupl
                 "status": answer.status,
                 "answer": answer.text,
                 "retrieval_hit": bool(gold & {(h.chunk.doc, h.chunk.page) for h in top5}),
+                "source_hit": bool(gold & {(h.chunk.doc, h.chunk.page) for h in answer.hits}),
+                "n_sources": len(answer.hits),
                 "top_score": round(top5[0].score, 3) if top5 else None,
                 "cited": cited,
                 "citation_hit": bool(gold & set(cited)),
@@ -121,6 +123,9 @@ def summarise(rows: list[dict]) -> dict:
     called = [r for r in rows if r["input_tokens"]]
     return {
         "retrieval_hit@5": pct(sum(r["retrieval_hit"] for r in ans), len(ans)),
+        "source_hit (gold page among all sources sent)": pct(
+            sum(r.get("source_hit", False) for r in ans), len(ans)
+        ),
         "answer_rate_answerable": pct(len(answered), len(ans)),
         "citation_accuracy": pct(sum(r["citation_hit"] for r in answered), len(answered)),
         "citation_precision": f"{statistics.mean(precisions):.0%}" if precisions else "n/a",
