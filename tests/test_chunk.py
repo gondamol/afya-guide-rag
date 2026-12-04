@@ -109,3 +109,13 @@ def test_number_tables_are_dropped():
     assert is_mostly_text("Measure blood pressure at every visit (140/90 mmHg).")
     pages = [Page("d", 1, "22 24 27 29 32 28 30 33 36 39 " * 20)]
     assert chunk_pages(pages) == []
+
+
+def test_wrapped_heading_is_joined():
+    text = "3 Identifying emergencies\nand need for referral\nA primary care visit may be."
+    assert detect_section(text, "") == "3 Identifying emergencies and need for referral"
+
+
+def test_url_is_not_joined_to_heading():
+    text = "PALLIATIVE CARE\nhttps://apps.who.int/iris/bitstream\nSome text here."
+    assert detect_section(text, "") == "PALLIATIVE CARE"

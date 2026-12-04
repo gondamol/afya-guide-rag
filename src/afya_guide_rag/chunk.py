@@ -47,10 +47,27 @@ def looks_like_heading(line: str) -> bool:
     return len(long_words) >= 2 and all(w[0].isupper() for w in long_words)
 
 
+def _is_heading_continuation(line: str) -> bool:
+    """A wrapped heading's second line: short, starts lowercase, no sentence end."""
+    line = line.strip()
+    return (
+        bool(line)
+        and line[0].islower()
+        and len(line.split()) <= 6
+        and "/" not in line
+        and not line.endswith((".", ",", ";", ":"))
+    )
+
+
 def detect_section(text: str, previous: str) -> str:
-    for line in text.splitlines()[:6]:
+    lines = text.splitlines()
+    for i, line in enumerate(lines[:6]):
         if looks_like_heading(line):
-            return line.strip()
+            heading = line.strip()
+            # "3 Identifying emergencies" / "and need for referral" is one heading.
+            if i + 1 < len(lines) and _is_heading_continuation(lines[i + 1]):
+                heading = f"{heading} {lines[i + 1].strip()}"
+            return heading
     return previous
 
 
