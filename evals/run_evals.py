@@ -100,6 +100,8 @@ def evaluate(settings: Settings, questions: list[dict], use_cache: bool) -> tupl
                 "output_tokens": answer.output_tokens,
                 "cached": answer.cached,
                 "pii_counts": answer.pii_counts,
+                "coverage": answer.coverage,
+                "retrieved": [[h.chunk.doc, h.chunk.page] for h in top5],
             }
         )
         print(
@@ -125,6 +127,13 @@ def summarise(rows: list[dict]) -> dict:
         "faithfulness": f"{statistics.mean(faith):.2f} over {len(faith)} answers"
         if faith
         else "n/a",
+        "claims_partial_or_unsupported": (
+            f"{sum(lab != 'supported' for r in rows for lab in r['judge_labels'])}"
+            f" of {sum(len(r['judge_labels']) for r in rows)}"
+        ),
+        "answers_flagged_partial_coverage": pct(
+            sum(r.get("coverage") == "partial" for r in answered), len(answered)
+        ),
         "refusal_rate_out_of_scope": pct(sum(r["status"] in REFUSED for r in oos), len(oos)),
         "latency_mean_s": f"{statistics.mean(lat):.2f}",
         "latency_p95_s": f"{percentile(lat, 0.95):.2f}",

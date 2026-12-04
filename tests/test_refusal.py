@@ -2,6 +2,7 @@
 
 import pytest
 
+from afya_guide_rag.generate import ANSWER_SCHEMA, PARTIAL_NOTE
 from afya_guide_rag.llm import MockLLM
 from afya_guide_rag.safety import NOT_COVERED, REFERRAL, contains_dosing, is_dosing_question
 
@@ -46,6 +47,23 @@ def test_every_rendered_claim_has_doc_and_page(retriever, tmp_path):
     citation = answer.claims[0].citations[0]
     assert (citation.doc, citation.page) == (answer.hits[0].chunk.doc, answer.hits[0].chunk.page)
     assert answer.text == f"- Check feet every day. ({citation.doc}, p. {citation.page})"
+
+
+def test_partial_coverage_adds_a_check_the_guidance_note(retriever, tmp_path):
+    payload = {**answered(("Check feet every day.", ["S1"])), "coverage": "partial"}
+    answer = make_assistant(retriever, FakeLiveLLM(payload), tmp_path).ask(FEET)
+    assert answer.status == "answered" and answer.coverage == "partial"
+    assert answer.text.endswith(PARTIAL_NOTE)
+
+
+def test_complete_coverage_has_no_note(retriever, tmp_path):
+    payload = {**answered(("Check feet every day.", ["S1"])), "coverage": "complete"}
+    answer = make_assistant(retriever, FakeLiveLLM(payload), tmp_path).ask(FEET)
+    assert answer.coverage == "complete" and PARTIAL_NOTE not in answer.text
+
+
+def test_schema_requires_coverage():
+    assert "coverage" in ANSWER_SCHEMA["required"]
 
 
 def test_malformed_model_output_refuses(retriever, tmp_path):

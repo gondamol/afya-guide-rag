@@ -134,7 +134,11 @@ class MockLLM:
                 claims.append({"statement": sentence, "source_ids": [source_id]})
             if len(claims) == self.max_claims:
                 break
-        payload = {"status": "answered" if claims else "not_covered", "claims": claims}
+        payload = {
+            "status": "answered" if claims else "not_covered",
+            "claims": claims,
+            "coverage": "complete",
+        }
         text = json.dumps(payload)
         return LLMResult(
             text=text,
