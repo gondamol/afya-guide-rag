@@ -26,6 +26,7 @@ class Settings:
     embedding_model: str
     index_dir: Path
     top_k: int
+    retrieval_mode: str
     min_retrieval_score: float
     price_input_per_mtok: float
     price_output_per_mtok: float
@@ -52,7 +53,8 @@ class Settings:
             embedding_model=os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
             index_dir=path("INDEX_DIR", "data/processed"),
             top_k=int(os.getenv("TOP_K", "5")),
-            min_retrieval_score=float(os.getenv("MIN_RETRIEVAL_SCORE", "0.55")),
+            retrieval_mode=os.getenv("RETRIEVAL_MODE", "dense"),
+            min_retrieval_score=float(os.getenv("MIN_RETRIEVAL_SCORE", "0.66")),
             price_input_per_mtok=float(os.getenv("PRICE_INPUT_PER_MTOK", "4.00")),
             price_output_per_mtok=float(os.getenv("PRICE_OUTPUT_PER_MTOK", "20.00")),
             session_budget_usd=float(os.getenv("SESSION_BUDGET_USD", "0.50")),

@@ -39,3 +39,37 @@ def test_mismatched_embedder_is_rejected(index_dir):
 
     with pytest.raises(ValueError):
         Retriever.load(index_dir, embedder=Other())
+
+
+def test_hybrid_and_dense_both_find_the_page(index_dir):
+    from afya_guide_rag.retrieve import Retriever
+
+    for mode in ("dense", "hybrid"):
+        r = Retriever.load(index_dir, mode=mode)
+        hit = r.search("foot ulcer clinician referral", k=1)[0]
+        assert (hit.chunk.doc, hit.chunk.page) == ("synthetic-dm", 7), mode
+
+
+def test_hybrid_score_stays_dense_cosine(index_dir):
+    from afya_guide_rag.retrieve import Retriever
+
+    dense = Retriever.load(index_dir, mode="dense").search("salt tobacco", k=3)
+    hybrid = Retriever.load(index_dir, mode="hybrid").search("salt tobacco", k=3)
+    by_id = {h.chunk.chunk_id: h.score for h in dense}
+    for h in hybrid:
+        assert h.score == by_id[h.chunk.chunk_id]
+
+
+def test_bm25_prefers_rare_matching_terms():
+    from afya_guide_rag.retrieve import BM25
+
+    bm25 = BM25([["salt", "diet"], ["walk", "daily"], ["salt", "salt", "limit"]])
+    scores = bm25.scores(["salt"])
+    assert scores[1] == 0 and scores[2] > scores[0] > 0
+
+
+def test_unknown_mode_rejected(index_dir):
+    from afya_guide_rag.retrieve import Retriever
+
+    with pytest.raises(ValueError):
+        Retriever.load(index_dir, mode="magic")
