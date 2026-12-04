@@ -38,6 +38,10 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 # Whitespace-separated word lists read better than long list literals.
 ignore = ["SIM905"]
 
+[tool.ruff.lint.per-file-ignores]
+# Embedded HTML/JS page template.
+"evals/export_review.py" = ["E501"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

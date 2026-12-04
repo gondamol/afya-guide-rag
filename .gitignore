@@ -36,3 +36,8 @@ data/private/
 .DS_Store
 .idea/
 .vscode/
+
+# Mock eval output (live results go to evals/results.md)
+evals/results_mock.md
+# Review pages link to local PDFs; commit only the completed .md reviews
+evals/reviews/*.html

@@ -231,12 +231,12 @@ def write_results(settings: Settings, rows: list[dict], summary: dict, meta: dic
         "",
         "## Manual review",
         "",
-        "Automatic metrics miss tone, safety and usefulness. Review these 10 answers with",
-        f"`evals/manual_review.md`: {', '.join(MANUAL_SAMPLE)}. Full answers are in the",
-        "run file under `evals/runs/` (not committed).",
+        "Automatic metrics miss tone, safety and usefulness. A person reviews these 10",
+        f"answers: {', '.join(MANUAL_SAMPLE)}. See `evals/manual_review.md`.",
         "",
     ]
-    path = EVAL_DIR / "results.md"
+    # Mock runs never overwrite the committed live results.
+    path = EVAL_DIR / ("results_mock.md" if settings.mock_llm else "results.md")
     path.write_text("\n".join(out))
     return path
 
@@ -268,7 +268,8 @@ def main() -> int:
     runs = EVAL_DIR / "runs"
     runs.mkdir(exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    (runs / f"{stamp}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    suffix = "_mock" if settings.mock_llm else ""
+    (runs / f"{stamp}{suffix}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     print(json.dumps(summary, indent=2))
     print(f"wrote {path}")
     return 0

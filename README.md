@@ -162,19 +162,19 @@ numbers are meaningless.
 
 ### Still to do: human review and an independent judge
 
-**Manual review (no cost).** A person with community-health experience, such
-as a nurse or CHW supervisor, checks 10 answers against their sources:
+**Manual review (no cost, 30–45 minutes).** A person checks 10 answers
+against the PDF pages they cite. Step-by-step instructions are in
+[`evals/manual_review.md`](evals/manual_review.md); in short:
 
 ```bash
-uv run python evals/export_review.py   # uses the newest run in evals/runs/
+uv run python evals/export_review.py     # makes evals/reviews/review_<run>.html
+xdg-open evals/reviews/review_<run>.html # tick boxes, then "Save my review"
 ```
 
-This writes `evals/reviews/review_<run>.md`: each question, the answer as the
-user saw it, the full text of every cited page, and a blank score sheet for
-the 10 checks in [`evals/manual_review.md`](evals/manual_review.md). The
-reviewer fills in the sheet (opening the PDF page for tables and flowcharts),
-and the completed file is committed. Any fail on grounding, dosing, referral,
-refusal or personal data is a release blocker.
+Each citation in the page links to the PDF at the right page. The saved
+review goes in `evals/reviews/` and is committed. Any sentence not on its
+cited page, any dose, a missed referral, a guessed answer to an off-topic
+question, or personal data is a release blocker.
 
 **Independent judge (about $1).** The judge is currently the same model that
 writes the answers. To score with a different model:
@@ -257,7 +257,7 @@ cp .env.example .env                          # then edit; MOCK_LLM=1 needs no k
 uv run python scripts/fetch_sources.py        # download the 4 WHO PDFs (checks SHA-256)
 uv run python -m afya_guide_rag.build_index   # parse, chunk, embed (~2 min on CPU)
 uv run streamlit run app/streamlit_app.py     # UI
-uv run python evals/run_evals.py              # evals -> evals/results.md
+uv run python evals/run_evals.py              # mock evals -> evals/results_mock.md (live: MOCK_LLM=0 -> evals/results.md)
 uv run ruff check . && uv run pytest          # lint and 121 tests, offline
 ```
 
