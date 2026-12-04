@@ -85,6 +85,8 @@ def test_dosing_questions_get_clinician_referral_without_llm(retriever, tmp_path
         "Which medicines are used first for hypertension?",
         "Why is foot care important in diabetes?",
         "How much salt should adults eat per day?",
+        "Is a fasting glucose of 126 mg/dL diabetes?",
+        "Is less than 5 g of salt a day enough?",
     ],
 )
 def test_non_dosing_questions_are_not_flagged(question):
@@ -118,6 +120,12 @@ def test_only_dosing_output_becomes_referral(retriever, tmp_path):
         ("Metformin is usually taken twice a day with food.", True),
         ("Refer to a clinician if blood pressure stays above 140/90 mmHg.", False),
         ("Walk for 150 minutes each week.", False),
+        ("Eat less than 5 g of salt per day.", False),
+        ("If able to swallow, give 15-20 g of glucose.", False),
+        ("Fasting plasma glucose of 7.0 mmol/L (126 mg/dL) or more.", False),
+        ("Refer urgently if eGFR is below 30 mL/min.", False),
+        ("Metformin 1 g twice daily.", True),
+        ("Give 10 units of insulin at night.", True),
     ],
 )
 def test_contains_dosing(text, expected):

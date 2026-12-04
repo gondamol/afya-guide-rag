@@ -17,12 +17,21 @@ _DRUGS = (
     r"hydrochlorothiazide|chlorthalidone|indapamide|atenolol|bisoprolol|"
     r"simvastatin|atorvastatin|statins?|aspirin"
 )
-_UNITS = r"mg|mcg|µg|micrograms?|milligrams?|g|units?|iu|ml"
-_DOSE_AMOUNT = re.compile(rf"\b\d+(?:\.\d+)?\s?(?:{_UNITS})\b", re.IGNORECASE)
+_UNITS = r"mg|mcg|µg|micrograms?|milligrams?|units?|iu|ml"
+# "500 mg" is a dose; "126 mg/dL" and "30 mL/min" are lab values, so a unit
+# followed by "/" does not count.
+_DOSE_AMOUNT = re.compile(rf"\b\d+(?:\.\d+)?\s?(?:{_UNITS})\b(?!\s*/)", re.IGNORECASE)
+# Grams only count next to a medicine name: "1 g metformin" is a dose,
+# "less than 5 g of salt" and "15-20 g of glucose" are not.
+_GRAMS_WITH_DRUG = re.compile(
+    rf"\b(?:{_DRUGS})\b[^.]*\b\d+(?:\.\d+)?\s?g\b|\b\d+(?:\.\d+)?\s?g\b[^.]*\b(?:{_DRUGS})\b",
+    re.IGNORECASE,
+)
 
 _DOSING_QUESTION = [
     re.compile(r"\b(?:dose|doses|dosage|dosing|titrat\w*)\b", re.IGNORECASE),
     _DOSE_AMOUNT,
+    _GRAMS_WITH_DRUG,
     re.compile(rf"\bhow\s+(?:much|many)\b.*\b(?:tablets?|pills?|units?|{_DRUGS})\b", re.IGNORECASE),
     re.compile(
         r"\b(?:increase|decrease|reduce|double|halve|adjust|change|stop|skip|missed?)\b"
@@ -37,6 +46,7 @@ _DOSING_QUESTION = [
 
 _DOSING_TEXT = [
     _DOSE_AMOUNT,
+    _GRAMS_WITH_DRUG,
     re.compile(r"\b\d+(?:\.\d+)?\s?(?:tablets?|pills?|puffs?)\b", re.IGNORECASE),
     re.compile(
         rf"\b(?:{_DRUGS})\b[^.]*\b(?:once|twice|three times|\d+\s*times)\s+(?:a|per|each)\s+day",
