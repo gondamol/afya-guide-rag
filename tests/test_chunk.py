@@ -4,8 +4,19 @@ from afya_guide_rag.chunk import chunk_pages, detect_section, looks_like_heading
 from afya_guide_rag.ingest import Page, clean_text
 
 
+def _letters(i: int) -> str:
+    out = ""
+    while True:
+        i, r = divmod(i, 26)
+        out = chr(97 + r) + out
+        if i == 0:
+            return out
+        i -= 1
+
+
 def words(n: int) -> str:
-    return " ".join(f"w{i}" for i in range(n))
+    """n distinct letter-only words (digits would trip the number-table filter)."""
+    return " ".join(f"w{_letters(i)}" for i in range(n))
 
 
 def test_split_words_overlap_is_exact():
@@ -66,6 +77,10 @@ def test_section_carries_forward_within_a_document_only():
         ("Diagnosis and Management of Type 2 Diabetes", True),
         ("This is an ordinary sentence that ends with a full stop.", False),
         ("12", False),
+        ("DIABETES", True),
+        ("Acknowledgements 5", False),
+        ("12 level teaspoons) for a person of", False),
+        ("Eastern Sub-Saharan Africa (see chart)", False),
     ],
 )
 def test_looks_like_heading(line, expected):
@@ -78,3 +93,19 @@ def test_detect_section_falls_back_to_previous():
 
 def test_clean_text_rejoins_hyphenation_and_spaces():
     assert clean_text("hyper-\ntension   is  common \n\n\n\nyes") == "hypertension is common\n\nyes"
+
+
+def test_shifted_font_lines_are_decoded():
+    from afya_guide_rag.ingest import repair_shifted_font
+
+    assert repair_shifted_font("V\\VWROLF\x03EORRG\x03SUHVVXUH") == "systolic blood pressure"
+    assert repair_shifted_font("DIABETES") == "DIABETES"  # no marker: untouched
+
+
+def test_number_tables_are_dropped():
+    from afya_guide_rag.chunk import is_mostly_text
+
+    assert not is_mostly_text("22 24 27 29 32 28 30 33 36 39 16 17 17 <5% 10%")
+    assert is_mostly_text("Measure blood pressure at every visit (140/90 mmHg).")
+    pages = [Page("d", 1, "22 24 27 29 32 28 30 33 36 39 " * 20)]
+    assert chunk_pages(pages) == []

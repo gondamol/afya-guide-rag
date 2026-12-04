@@ -12,7 +12,8 @@ from dataclasses import asdict, dataclass
 
 from .ingest import Page
 
-_NUMBERED = re.compile(r"^(\d+(\.\d+){0,3}|[A-Z]\.|Step \d+|Module \d+|Annex \d+)\s+\S")
+_NUMBERED = re.compile(r"^(\d+(\.\d+){0,3}\.?|[A-Z]\.|Step \d+|Module \d+|Annex \d+:?)\s+[A-Z]")
+_TOC_ENTRY = re.compile(r"\s\d{1,3}$")  # "Acknowledgements 5"
 _MAX_HEADING_CHARS = 70
 
 
@@ -30,16 +31,18 @@ class Chunk:
 
 def looks_like_heading(line: str) -> bool:
     line = line.strip()
-    if not (4 <= len(line) <= _MAX_HEADING_CHARS) or line.endswith((".", ",", ";", ":")):
+    if not (4 <= len(line) <= _MAX_HEADING_CHARS) or line.endswith((".", ",", ";", ":", ")")):
+        return False
+    if _TOC_ENTRY.search(line):
         return False
     words = line.split()
     if len(words) > 10 or sum(c.isalpha() for c in line) < 0.6 * len(line):
         return False
     if _NUMBERED.match(line):
         return True
-    if line.isupper() and len(words) >= 2:
-        return True
-    # Title Case: most longer words capitalised.
+    if line.isupper():
+        return len(words) >= 2 or len(line) >= 6  # "DIABETES", "HYPERTENSION"
+    # Title Case: every longer word capitalised.
     long_words = [w for w in words if len(w) > 3]
     return len(long_words) >= 2 and all(w[0].isupper() for w in long_words)
 
@@ -67,13 +70,20 @@ def split_words(text: str, size: int, overlap: int) -> list[str]:
     return windows
 
 
+def is_mostly_text(text: str, min_letter_share: float = 0.5) -> bool:
+    """False for number tables (e.g. CVD risk charts), which only add noise."""
+    visible = [c for c in text if not c.isspace()]
+    return bool(visible) and sum(c.isalpha() for c in visible) >= min_letter_share * len(visible)
+
+
 def chunk_pages(pages: Iterable[Page], size: int = 180, overlap: int = 40) -> list[Chunk]:
     chunks: list[Chunk] = []
     section_by_doc: dict[str, str] = {}
     for page in pages:
         section = detect_section(page.text, section_by_doc.get(page.doc, ""))
         section_by_doc[page.doc] = section
-        for i, text in enumerate(split_words(page.text, size, overlap)):
+        windows = [w for w in split_words(page.text, size, overlap) if is_mostly_text(w)]
+        for i, text in enumerate(windows):
             chunks.append(
                 Chunk(
                     chunk_id=f"{page.doc}:p{page.page}:c{i}",

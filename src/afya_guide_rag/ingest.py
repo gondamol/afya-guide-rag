@@ -20,8 +20,30 @@ class Page:
     text: str
 
 
+_SHIFT = 29  # some PEN 2020 pages use a font whose codes are shifted: "GLDVWROLF" = "diastolic"
+_DECODABLE = set(range(0x03, 0x60))
+
+
+def repair_shifted_font(line: str) -> str:
+    """Decode text from the shifted-font pages, where \\x03 stands for a space.
+
+    Only lines containing that marker are touched; characters that would not
+    decode to printable ASCII are kept as they are.
+    """
+    if "\x03" not in line:
+        return line
+    out = []
+    for ch in line:
+        code = ord(ch)
+        decoded = code + _SHIFT if code in _DECODABLE else None
+        out.append(chr(decoded) if decoded is not None and 32 <= decoded < 127 else ch)
+    return "".join(out)
+
+
 def clean_text(text: str) -> str:
-    """Normalise whitespace and rejoin words hyphenated across line breaks."""
+    """Repair shifted fonts, normalise whitespace and rejoin hyphenated words."""
+    text = "\n".join(repair_shifted_font(line) for line in text.splitlines())
+    text = re.sub(r"[\x00-\x08\x0b-\x1f]", " ", text)  # leftover control characters
     text = text.replace("­", "")  # soft hyphen
     text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
     text = re.sub(r"[ \t ]+", " ", text)
