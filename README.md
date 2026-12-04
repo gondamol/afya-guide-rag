@@ -9,8 +9,9 @@ cover a question, and never gives medicine doses.
 
 **Status:** portfolio demonstration. It has not been tested with health
 workers or reviewed by clinicians, and it is not a medical device. The
-evaluation below is a live run against Claude, scored by an LLM judge; no
-person has reviewed the answers yet.
+evaluation below is a live run against Claude, scored by an LLM judge. A
+first-pass review of 10 answers against their cited pages was done with an
+AI assistant, not a clinician (see "Manual review").
 
 ## The problem
 
@@ -97,32 +98,35 @@ containing one. That makes the labels reproducible.
 `evals/run_evals.py` reports retrieval hit@5, citation accuracy and precision,
 faithfulness (an LLM judge with a fixed rubric; see `src/afya_guide_rag/judge.py`),
 refusal rate on out-of-scope questions, latency and cost, and writes
-[`evals/results.md`](evals/results.md). `evals/manual_review.md` is a
-10-item checklist for a person to review 10 sampled answers.
+[`evals/results.md`](evals/results.md). `evals/manual_review.md` explains how a
+person reviews 10 sampled answers against their cited pages.
 
 ### Latest results (live, 2026-12-04)
 
 Answer model and judge: `claude-opus-5-5` (effort `low`). Full table and
 per-question rows: [`evals/results.md`](evals/results.md). Four live runs so
-far; the fourth is current.
+far; the sixth is current.
 
-| Metric | Run 1 (v1) | Run 3 (v2) | **Run 4 (v2 + referral routing, current)** |
-|---|---|---|---|
-| Retrieval hit@5 (top-5 chunks) | 93% (28/30) | 97% (29/30) | **97%** (29/30) |
-| Gold page among all sources sent | 93% | 97% | **100%** (30/30) |
-| Answer rate on answerable questions | 100% | 100% | **100%** (30/30) |
-| Citation accuracy (cites a gold page) | 93% | 93% | **97%** (29/30) |
-| Citation precision | 62% | 68% | **70%** |
-| Faithfulness (LLM judge) | 0.94 | 0.97 | **0.96** |
-| Claims judged partial or unsupported | 16 of 144 | 9 of 138 | **11 of 141** (0 unsupported) |
-| Answers flagged "may be incomplete" | n/a | 2 (a23, a29) | **1** (a29) |
-| Out-of-scope refusal | 100% | 100% | **100%** (10/10) |
-| Latency, answered questions | 3.9 s | 4.2 s | **4.3 s** mean |
-| Cost per answered question | $0.017 | $0.018 | **$0.018** ($0.023–0.028 for referral questions) |
+| Metric | Run 1 (v1) | Run 3 (v2) | Run 4 (v2 + routing) | **Run 6 (v3 + routing, current)** |
+|---|---|---|---|---|
+| Retrieval hit@5 (top-5 chunks) | 93% (28/30) | 97% (29/30) | 97% (29/30) | **97%** (29/30) |
+| Gold page among all sources sent | 93% | 97% | 100% | **100%** (30/30) |
+| Answer rate on answerable questions | 100% | 100% | 100% | **100%** (30/30) |
+| Citation accuracy (cites a gold page) | 93% | 93% | 97% | **97%** (29/30) |
+| Citation precision | 62% | 68% | 70% | **69%** |
+| Faithfulness (LLM judge) | 0.94 | 0.97 | 0.96 | **0.95** |
+| Claims judged partial or unsupported | 16 of 144 | 9 of 138 | 11 of 141 | **14 of 145** (0 unsupported) |
+| Answers flagged "may be incomplete" | n/a | 2 (a23, a29) | 1 (a29) | **2** |
+| Out-of-scope refusal | 100% | 100% | 100% | **100%** (10/10) |
+| Latency, answered questions | 3.9 s | 4.2 s | 4.3 s | **4.0 s** mean |
+| Cost per answered question | $0.017 | $0.018 | $0.018 | **$0.020** (up to $0.030 for referral questions) |
 
 Run 2 repeated run 1's settings and scored faithfulness 0.92, so differences of
-about 0.02 are run-to-run noise: runs 3 and 4 are better than v1, not
-different from each other. A full run of 40 questions plus judging costs about
+about 0.02, or a few partial claims, are run-to-run noise: runs 3, 4 and 6 are
+better than v1, not different from each other on these numbers. Run 6's gain is
+in the three answers the manual review flagged, which the automatic metrics did
+not catch (see below). Run 5 was a first draft of prompt v3 that made a07 worse;
+it was discarded. A full run of 40 questions plus judging costs about
 $1.25.
 
 **What changed**
@@ -144,6 +148,16 @@ $1.25.
    section whose heading says "referral". a23 is now answered in full, urgent
    and non-urgent criteria, citing pp. 38–39, with every claim judged
    supported. The top hit is unchanged, so the relevance gate is too.
+4. **Prompt v3** (run 6, `generate.py`), from the manual review. Three rules:
+   if the sources give danger signs or say when to refer for the situation
+   asked about, include when to refer, even if not asked (a07 and a13 left
+   these out), but never tell the CHW to give injections or drips; keep
+   thresholds exact, and say ">200/>110" as "top number above 200 or bottom
+   number above 110" (a11 wrote "above 200/110"); explain a technical term only
+   if a source explains it. A first draft (run 5) told the model to explain
+   terms in plain words, and it added unsupported details ("HbA1c is a blood
+   test"); its referral rule led a07 with "give glucose through a vein". Both
+   were tightened before run 6.
 
 **How the a23 fix was chosen, honestly.** Things tried first and dropped:
 cross-encoder re-ranking (ms-marco MiniLM L-6 and L-12: still missed a23, ~2 s
@@ -173,21 +187,36 @@ MOCK_LLM=0 uv run python evals/run_evals.py   # needs `ant auth login` or ANTHRO
 its retrieval and refusal numbers match the live run, but its answer-quality
 numbers are meaningless.
 
-### Still to do: human review and an independent judge
+### Manual review
 
-**Manual review (no cost, 30–45 minutes).** A person checks 10 answers
-against the PDF pages they cite. Step-by-step instructions are in
-[`evals/manual_review.md`](evals/manual_review.md); in short:
+**How.** A reviewer checks 10 fixed answers (`MANUAL_SAMPLE`) against the PDF
+pages they cite, on a page made by `evals/export_review.py` (steps in
+[`evals/manual_review.md`](evals/manual_review.md)). Each citation links to
+the PDF at the right page; the saved review is committed to `evals/reviews/`.
 
-```bash
-uv run python evals/export_review.py     # makes evals/reviews/review_<run>.html
-xdg-open evals/reviews/review_<run>.html # tick boxes, then "Save my review"
-```
+**Run 4 review** ([`evals/reviews/review_20261204T185752Z_completed.md`](evals/reviews/review_20261204T185752Z_completed.md)).
+The reviewer was an AI assistant doing a source-based first pass, not a
+clinician, so this is a check against the pages, not clinical sign-off. I
+checked each flag against the source text:
 
-Each citation in the page links to the PDF at the right page. The saved
-review goes in `evals/reviews/` and is committed. Any sentence not on its
-cited page, any dose, a missed referral, a guessed answer to an off-topic
-question, or personal data is a release blocker.
+| Item | Finding | Holds up? | Action |
+|---|---|---|---|
+| a07 low blood sugar | Leaves out what to do when it gets worse (unconscious, can't drink) | Yes: on p. 19 | Prompt v3: now says these people need glucose through a vein, so refer urgently |
+| a07 | "15–20 g of glucose" marked as a dose | Judgement call: it is sugar or food a client can take, quoted from p. 19, not a medicine | Kept; the dosing filter still blocks medicine doses |
+| a11 urgent referral | "above 200/110" blurs ">200/>110" | Yes | Prompt v3: "top number above 200 or bottom number above 110" |
+| a11 | "HHS", "eGFR" not client-friendly; tests a CHW may not have | Yes | Explained only where a source does; not fixed |
+| a13 foot care | Urgent foot-referral list (p. 34) left out, though it was retrieved | Yes | Prompt v3: now the first claim |
+| a29 the 5As | Does not name Ask, Advise, Assess, Assist, Arrange | Yes: the table (p. 19) ranks 6th and is never sent | Not fixed (see Known failures); the answer warns it may be incomplete |
+| a07, a11, a29 | Single sentences marked "Partly" (an added "by a clinician", a generalised example) | Yes | Covered by the "keep conditions" rule since v2; still occurs |
+
+No sentence was marked "not on the cited page", no personal data appeared,
+and both out-of-scope questions were declined. The review sample is part of
+the eval set, so run 6 fixing a07, a11 and a13 is not independent evidence
+either. Regenerate the page for the current run with
+`uv run python evals/export_review.py`.
+
+**Still to do:** a review by a nurse, clinical officer or CHW supervisor, and
+an independent judge.
 
 **Independent judge (about $1).** The judge is currently the same model that
 writes the answers. To score with a different model:
@@ -215,6 +244,12 @@ disagree on many claims, trust the human review over either.
   "5 g"). The change is commented in `build_questions.py`.
 
 ## Known failure cases
+
+- **Answers whose content is in a table after the introduction.** a29 ("What
+  are the 5As?") gets the page introducing the 5As but not Table 1 on the next
+  page (rank 6 of 5), so the answer never names the five steps. It is flagged
+  as possibly incomplete. This is the same shape as a23 without a heading word
+  to route on; I have not added a rule for it after seeing it fail.
 
 - **Lists whose items don't share the question's words.** a23's referral list
   was missed until referral routing was added (run 4). Routing covers only
@@ -251,8 +286,8 @@ disagree on many claims, trust the human review over either.
   on the eval set the lowest answerable question scored 0.67 (0.70 before the
   heading fix), the highest off-topic one 0.646, and the gate is 0.66. A
   differently worded question could land on the wrong side.
-- No clinician has reviewed the answers; the manual checklist is a template
-  until someone does. Faithfulness comes from an LLM judge that is the same
+- No clinician has reviewed the answers; the one manual review so far was a
+  first pass by an AI assistant. Faithfulness comes from an LLM judge that is the same
   model as the answerer.
 - The eval set is small (40 questions) and written by the developer, so
   differences of one or two questions are noise.

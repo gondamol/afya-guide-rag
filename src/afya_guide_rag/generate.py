@@ -18,7 +18,7 @@ from .pii import scrub
 from .retrieve import Hit, Retriever
 from .safety import NOT_COVERED, REFERRAL, contains_dosing, is_dosing_question
 
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 
 SYSTEM_PROMPT = """\
 You help community health workers (CHWs) in Kenya with questions about \
@@ -47,7 +47,18 @@ states that link.
 9. Set coverage to "partial" if the sources answer only part of the question: \
 for example, the question asks for a full list (all criteria, all signs) and \
 the sources show only some items, or a list looks cut off. Otherwise set \
-coverage to "complete".\
+coverage to "complete".
+10. If the sources give danger signs, or say when to refer urgently, for the \
+situation asked about, include one claim on when to refer, even if the \
+question did not ask. It counts within the 5 claims and goes near the top. \
+Say it as when to refer. Never tell the CHW to give injections, drips (i.v.) \
+or other clinic treatment, and do not add conditions the source does not give.
+11. Keep numbers and thresholds exactly as the source gives them. A blood \
+pressure threshold written like ">200/>110" means the top number is above 200 \
+or the bottom number is above 110: say it that way.
+12. If you use a technical term (for example eGFR or HHS) and a source \
+explains it, add that explanation in plain words. If no source explains it, \
+keep the term as it is: do not explain it from general knowledge.\
 """
 
 ANSWER_SCHEMA = {
