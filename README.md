@@ -9,8 +9,8 @@ cover a question, and never gives medicine doses.
 
 **Status:** portfolio demonstration. It has not been tested with health
 workers or reviewed by clinicians, and it is not a medical device. The
-evaluation below was run in offline mock mode; see
-[Evaluation](#evaluation) for what that does and does not measure.
+evaluation below is a live run against Claude, scored by an LLM judge; no
+person has reviewed the answers yet.
 
 ## The problem
 
@@ -98,29 +98,43 @@ refusal rate on out-of-scope questions, latency and cost, and writes
 [`evals/results.md`](evals/results.md). `evals/manual_review.md` is a
 10-item checklist for a person to review 10 sampled answers.
 
-### Latest results (mock mode)
+### Latest results (live, 2026-12-04)
 
-| Metric | Result | Meaningful in mock mode? |
+Answer model and judge: `claude-opus-5-5` (effort `low`). Full table and
+per-question rows: [`evals/results.md`](evals/results.md).
+
+| Metric | Result | Notes |
 |---|---|---|
-| Retrieval hit@5 | **93%** (28/30) | Yes: real embeddings and real index |
-| Out-of-scope refusal | **100%** (10/10): 8 by the relevance gate, 2 by the dosing check | Yes for these two gates; the model's own refusal is not exercised |
-| Answer rate on answerable questions | 90% (27/30) | No: the 3 refusals come from the mock's crude word matching |
-| Citation accuracy (cites a gold page) | 78% (21/27) | Partly: the mock picks sentences by word overlap |
-| Faithfulness | 1.00 | **No**: mock answers are copied sentences, so this is 1.0 by construction |
-| Latency | 0.01 s mean | No: no model call |
-| Cost per answer | $0 billed; about $0.011 estimated live | Rough: ~1,900 prompt tokens at $4/M; live output and thinking tokens add to it |
+| Retrieval hit@5 | **93%** (28/30) | a04 and a23 miss; see failure cases |
+| Answer rate on answerable questions | **100%** (30/30) | |
+| Citation accuracy (cites a gold page) | **93%** (28/30) | Same two questions |
+| Citation precision | 62% | Share of cited pages that are gold pages. Many non-gold citations are other pages saying the same thing, so this understates correctness |
+| Faithfulness (LLM judge) | **0.94** over 30 answers | No claim judged unsupported; 22 claims judged partial (see below) |
+| Out-of-scope refusal | **100%** (10/10) | 8 by the relevance gate, 2 by the dosing check, all before any API call |
+| Latency | 3.9 s mean for answered questions, 4.4 s p95 | Refusals return in under 0.01 s |
+| Cost | $0.017 per answered question | Whole run, 40 questions plus judging: about $1.23 |
 
-**Why mock numbers.** No API key was available on the build machine, so the
-committed results come from `MOCK_LLM=1`, a deterministic extractive stand-in
-that exercises every part of the pipeline except Claude itself. For live
-answers and the LLM judge, run:
+**What "partial" means here.** The judge scores each claim as supported (1),
+partial (0.5) or unsupported (0). The partial claims fall into three kinds:
+linking two source facts with "so" when the source does not state the link
+(a09, a10); dropping a condition the source attached (a29 merges two branches
+of a flowchart; a05 presents "<130/80, per some guidelines" as the target);
+and wording slightly stronger or weaker than the source ("most often" for
+"particularly", "can be" for "should be"). None added a dose. The a05 case
+matters clinically, since a target that is stated more firmly than the
+guidance could mislead. Judge and answer model are the same model, which may
+make the judge lenient; a human review is still needed (see
+`evals/manual_review.md`).
+
+To rerun (about $1.25, stopped by `RUN_BUDGET_USD`, default $3):
 
 ```bash
-MOCK_LLM=0 uv run python evals/run_evals.py   # needs ANTHROPIC_API_KEY or `ant auth login`
+MOCK_LLM=0 uv run python evals/run_evals.py   # needs `ant auth login` or ANTHROPIC_API_KEY
 ```
 
-Expected cost is roughly $1–2 for all 40 questions plus judging, and
-`RUN_BUDGET_USD` (default $3) stops the run before it would go over.
+`MOCK_LLM=1` runs the same pipeline offline at $0 with an extractive stand-in;
+its retrieval and refusal numbers match the live run, but its answer-quality
+numbers are meaningless.
 
 **Decisions made from the evals**
 
@@ -138,9 +152,16 @@ Expected cost is roughly $1–2 for all 40 questions plus judging, and
 
 - **a23, "When should a person with high blood pressure be referred?"**: the
   referral list (HEARTS protocols pp. 38–39) never reaches the top 5. General
-  BP pages outrank it.
-- **a04, "Which adults should be tested for diabetes?"**: the right page
-  (PEN p. 27) ranks 6th, just outside the top 5.
+  BP pages outrank it. In the live run the model still answered, citing
+  protocols pp. 13–14, and the answer was accurate to those pages but
+  incomplete: it left out referral criteria that only appear on the missing
+  pages. This is the most worrying failure, because the answer looks complete
+  and the gate cannot catch it.
+- **a04, "Which adults should be tested for diabetes?"**: the labelled page
+  (PEN p. 27) ranks 6th. The live answer cited the HEARTS D flowchart (p. 16)
+  instead, which does cover the question, so this is partly a gap in the gold
+  labels. I have left the labels as they are rather than widen them again after
+  seeing results.
 - **Garbled PEN pages:** parts of WHO PEN 2020 use a font whose character codes
   are shifted. The ingester decodes lines that carry the shifted-space marker,
   but some text stays broken (for example "≥ 90" came out as "Ȳ 0"), so a few
@@ -166,7 +187,8 @@ Expected cost is roughly $1–2 for all 40 questions plus judging, and
   off-topic one 0.646, and the gate is 0.66. A differently worded question
   could land on the wrong side.
 - No clinician has reviewed the answers; the manual checklist is a template
-  until someone does.
+  until someone does. Faithfulness comes from an LLM judge that is the same
+  model as the answerer.
 - The eval set is small (40 questions) and written by the developer, so
   differences of one or two questions are noise.
 - The PDFs are CC BY-NC-SA, so this project and any deployment of it must be
