@@ -1,0 +1,38 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+
+# Runtime artifacts: rebuilt from public PDFs by `make index`
+data/raw/*.pdf
+data/processed/*
+!data/processed/.gitkeep
+.fastembed_cache/
+*.faiss
+response_cache/
+runs/
+
+# Never commit real user, patient or beneficiary data
+data/private/
+*.real.jsonl
+*.phi.*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
