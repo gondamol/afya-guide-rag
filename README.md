@@ -20,6 +20,8 @@ check, the retrieved passages and their scores, the relevance gate and the
 citation check. Built by `scripts/record_demo.py` (about $0.10) and
 `scripts/build_demo_page.py`; the page is [`demo/index.html`](demo/index.html).
 
+![Walkthrough of the Afya assistant demo: personal-details scrub, retrieval, relevance gate and cited answer.](demo/demo.gif)
+
 ## The problem
 
 Community health workers (CHWs, called community health promoters in Kenya)
