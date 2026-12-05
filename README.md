@@ -13,6 +13,13 @@ evaluation below is a live run against Claude, scored by an LLM judge. A
 first-pass review of 10 answers against their cited pages was done with an
 AI assistant, not a clinician (see "Manual review").
 
+**[Try the recorded demo](https://gondamol.github.io/projects/ai-applications/afya-guide-rag/demo/)**:
+six real answers from a live run, replayed on a static page (no key, no
+cost), showing each safety step: the personal-details scrub, the dosing
+check, the retrieved passages and their scores, the relevance gate and the
+citation check. Built by `scripts/record_demo.py` (about $0.10) and
+`scripts/build_demo_page.py`; the page is [`demo/index.html`](demo/index.html).
+
 ## The problem
 
 Community health workers (CHWs, called community health promoters in Kenya)
@@ -373,7 +380,7 @@ uv run python scripts/fetch_sources.py        # download the 4 WHO PDFs (checks 
 uv run python -m afya_guide_rag.build_index   # parse, chunk, embed (~2 min on CPU)
 uv run streamlit run app/streamlit_app.py     # UI
 uv run python evals/run_evals.py              # mock evals -> evals/results_mock.md (live: MOCK_LLM=0 -> evals/results.md)
-uv run ruff check . && uv run pytest          # lint and 121 tests, offline
+uv run ruff check . && uv run pytest          # lint and 134 tests, offline
 ```
 
 For live answers set `MOCK_LLM=0` and either export `ANTHROPIC_API_KEY` or run
@@ -392,7 +399,10 @@ All four documents are from WHO IRIS, accessed 2026-12-04, licensed
 | `hearts-protocols-2018` | HEARTS technical package: evidence-based treatment protocols (2018) |
 | `hearts-lifestyle-2018` | HEARTS technical package: healthy-lifestyle counselling (2018) |
 
-The PDFs and the derived index are not committed. No real patient, client or
+The PDFs and the derived index are not committed. The demo
+(`demo/replay.json`) contains short excerpts (up to 420 characters) of the
+passages retrieved for six questions, with document and page, under the same
+licence. No real patient, client or
 beneficiary data is used anywhere: tests use fake identifiers and short
 synthetic passages, and the eval questions are written for this project.
 WHO does not endorse this project.
@@ -405,8 +415,9 @@ app/                 Streamlit UI
 data/raw/            SOURCES.md (PDFs are downloaded, not committed)
 data/processed/      FAISS index + chunks (built locally, not committed)
 evals/               questions, calibration set, runner, results, manual review
-tests/               121 offline tests
-scripts/             fetch_sources.py
+tests/               134 offline tests
+scripts/             fetch_sources.py, record_demo.py, build_demo_page.py
+demo/                recorded answers (replay.json) and the static demo page
 ```
 
 ## Licence
