@@ -17,21 +17,46 @@ _MONTHS = (
     "sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
 )
 
-EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+# Starts only at the beginning of a token. With \b instead, every dot inside a long dotted
+# token restarted the scan ("a.a.a..." took minutes at 50k characters). Same matches otherwise.
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
 
 # +254 7xx / +254 1xx, 254..., 07xx, 01xx; spaces, dots or dashes between groups.
 PHONE = re.compile(r"(?<![\w+])(?:\+?254[\s.-]?|0)[17]\d{2}[\s.-]?\d{3}[\s.-]?\d{3}(?!\d)")
+# Landlines: 020 (Nairobi) or a county code 040-069, then 7 digits ("020 000 0123").
+LANDLINE = re.compile(
+    r"(?<![\w+])(?:\+?254[\s.-]?|0)(?:20|4[0-6]|5\d|6\d)[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)"
+)
 
 # Kenyan passports: one or two letters then 7 digits (e.g. AK1234567, A1234567).
 PASSPORT = re.compile(r"\b[A-Z]{1,2}\d{7}\b", re.IGNORECASE)
 
+# Words that may sit between a cue and its number: "ID No.", "kitambulisho changu ni", "is".
+_FILLER = r"(?:\s*(?:no\.?|number|namba|nambari|card|yangu|changu|ya|ni|is|[:#]))"
 # National ID: 7-8 digits standing alone, or 6-9 digits after an ID keyword.
 ID_KEYWORD = re.compile(
-    r"\b(?:national\s+id|id\s*(?:no\.?|number|#)?|huduma(?:\s+namba)?|maisha\s+namba)"
-    r"\s*[:#]?\s*\d{6,9}\b",
+    r"\b(?:national\s+id|i\.d\.?|id|kitambulisho|kipande|huduma(?:\s+namba)?|maisha\s+namba)"
+    rf"{_FILLER}{{0,4}}\s*\(?\d{{6,9}}\b",
     re.IGNORECASE,
 )
-ID_BARE = re.compile(r"(?<![\d/.-])\d{7,8}(?![\d/.-])")
+# A trailing full stop ends a sentence; only a digit after it makes the number a decimal.
+ID_BARE = re.compile(r"(?<![\d/-])(?<!\d[.,])\d{7,8}(?![\d/-]|[.,]\d)")
+# SHA / SHIF / NHIF member numbers after a cue, then any other 9-12 digit number.
+SHA_NHIF = re.compile(
+    rf"\b(?:sha|shif|nhif|member){_FILLER}{{0,4}}\s*(?:\d{{4}}[\s-]\d{{3}}[\s-]\d{{3}}|\d{{6,12}})(?!\d)",
+    re.IGNORECASE,
+)
+LONG_NUMBER = re.compile(r"(?<![\d/-])(?<!\d[.,])\d{9,12}(?![\d/-]|[.,]\d)")
+# M-Pesa transaction codes: 3 letters, a digit, then 6 letters/digits with at least one letter.
+MPESA_CODE = re.compile(
+    r"(?<![A-Za-z0-9])(?![Kk][Ss][Hh])[A-Za-z]{3}\d(?=[A-Za-z0-9]{0,5}[A-Za-z])[A-Za-z0-9]{6}(?![A-Za-z0-9])"
+)
+# GPS: a decimal latitude/longitude pair, 3+ decimals each. Clinical decimals have 1-2 places.
+GPS = re.compile(
+    r"(?<![\d.])-?\d{1,2}\.\d{3,}°?[NSns]?(?:\s*[,;]\s*|\s+)(?:(?:long(?:itude)?|lon|lng)\s*:?\s*)?"
+    r"-?\d{1,3}\.\d{3,}°?[EWew]?",
+    re.IGNORECASE,
+)
 
 DATE = re.compile(
     r"\b(?:"
@@ -43,7 +68,9 @@ DATE = re.compile(
     re.IGNORECASE,
 )
 DOB_CONTEXT = re.compile(
-    r"\b(?:born(?:\s+on|\s+in)?|d\.?o\.?b\.?|date\s+of\s+birth)\s*[:\-]?\s*"
+    r"\b(?:born(?:\s+on|\s+in)?|d\.?o\.?b\.?|date\s+of\s+birth|birth\s*date|birthday(?:\s+yangu)?"
+    r"|(?:ni|a|tu|m|wa)lizaliwa|tarehe\s+ya\s+kuzaliwa|kuzaliwa)"
+    r"(?:\s*(?:is|ni|:|-|tarehe|mwaka)){0,2}\s*"
     rf"(?:\d{{1,2}}\s+)?(?:(?:{_MONTHS})\.?\s+)?(?:19|20)\d{{2}}\b",
     re.IGNORECASE,
 )
@@ -53,10 +80,24 @@ HONORIFIC_NAME = re.compile(
     r"\b(?:Mr|Mrs|Ms|Miss|Dr|Mama|Baba|Mzee|Bi|Bw|Nurse|Sister)\.?\s+"
     rf"{_NAME_WORD}(?:\s+{_NAME_WORD}){{0,2}}"
 )
+# A name after an introduction, in English, Kiswahili or Sheng, in any letter case (as before:
+# this errs towards over-redacting the words that follow).
+_INTRO_CUES = (
+    r"name\s+is|name's|name\s*:|named|called|naitwa(?:nga)?|anaitwa|wananiita|"
+    r"(?:ma)?jina\s+(?:lake|langu|yangu)\s+ni|jina\s*:"
+)
+# Ordinary words that follow a cue ("my name is not on the list") are not names.
+_NOT_INTRO_NAMES = (
+    r"not|now|still|also|already|on|in|at|the|and|but|missing|wrong|written|spelt|spelled|"
+    r"listed|there|here|correct|different|same|bado|pia|kwenye|hapa|sasa"
+)
 INTRODUCED_NAME = re.compile(
-    r"\b(?:name\s+is|named|called|jina\s+(?:lake|langu)\s+ni)\s+"
-    rf"{_NAME_WORD}(?:\s+{_NAME_WORD}){{0,2}}",
-    re.IGNORECASE,
+    rf"\b(?i:{_INTRO_CUES})\s+(?!(?i:{_NOT_INTRO_NAMES})\b)"
+    rf"(?i:{_NAME_WORD}(?:\s+{_NAME_WORD}){{0,2}})"
+)
+# Weaker cues ("mimi ni", "call me", "niite") only count when a capitalised word follows.
+CAPITALISED_CUE_NAME = re.compile(
+    rf"\b(?i:mimi\s+ni|call\s+me|niite)\s+{_NAME_WORD}(?:\s+{_NAME_WORD}){{0,2}}"
 )
 # Two or three capitalised words in a row, e.g. "Grace Akinyi".
 NAME_SEQUENCE = re.compile(rf"\b{_NAME_WORD}(?:\s+{_NAME_WORD}){{1,2}}\b")
@@ -92,6 +133,9 @@ PLACEHOLDERS = {
     "phone": "[PHONE]",
     "passport": "[PASSPORT]",
     "national_id": "[ID]",
+    "sha_nhif": "[SHA]",
+    "mpesa_code": "[MPESA]",
+    "gps": "[GPS]",
     "date": "[DATE]",
     "name": "[NAME]",
 }
@@ -112,7 +156,7 @@ def _sub(pattern: re.Pattern, kind: str, text: str, counts: Counter, keep_prefix
         counts[kind] += 1
         if keep_prefix:  # keep the cue words ("Mr", "name is") for readability
             first, _, _ = m.group(0).partition(" ")
-            cue = re.match(r"(?i)(name\s+is|named|called|jina\s+\w+\s+ni)\s+", m.group(0))
+            cue = re.match(rf"(?i)(?:{_INTRO_CUES}|mimi\s+ni|call\s+me|niite)\s+", m.group(0))
             prefix = cue.group(0) if cue else first + " "
             return prefix + PLACEHOLDERS[kind]
         return PLACEHOLDERS[kind]
@@ -128,14 +172,20 @@ def _is_name_sequence(match: str) -> bool:
 def scrub(text: str) -> ScrubResult:
     counts: Counter = Counter()
     text = _sub(EMAIL, "email", text, counts)
+    text = _sub(GPS, "gps", text, counts)
     text = _sub(PHONE, "phone", text, counts)
+    text = _sub(LANDLINE, "phone", text, counts)
+    text = _sub(MPESA_CODE, "mpesa_code", text, counts)
     text = _sub(PASSPORT, "passport", text, counts)
     text = _sub(ID_KEYWORD, "national_id", text, counts)
+    text = _sub(SHA_NHIF, "sha_nhif", text, counts)
     text = _sub(DOB_CONTEXT, "date", text, counts)
     text = _sub(DATE, "date", text, counts)
+    text = _sub(LONG_NUMBER, "national_id", text, counts)
     text = _sub(ID_BARE, "national_id", text, counts)
     text = _sub(HONORIFIC_NAME, "name", text, counts, keep_prefix=True)
     text = _sub(INTRODUCED_NAME, "name", text, counts, keep_prefix=True)
+    text = _sub(CAPITALISED_CUE_NAME, "name", text, counts, keep_prefix=True)
 
     def seq(m: re.Match) -> str:
         if _is_name_sequence(m.group(0)):
